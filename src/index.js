@@ -25,6 +25,7 @@ export default {
       });
     }
 
+    // Database health check
     if (url.pathname === "/health/db") {
       try {
         const result = await env.DB.prepare(
@@ -39,13 +40,12 @@ export default {
       } catch (error) {
         return json({
           app: "V.ZON",
-          database: "error",
-          message: error.message
+          database: "error"
         }, 500);
       }
     }
 
-    // Check username availability
+    // Username availability
     if (
       url.pathname === "/api/username/check" &&
       request.method === "GET"
@@ -57,22 +57,120 @@ export default {
       if (!/^[a-z0-9_]{3,24}$/.test(username)) {
         return json({
           available: false,
-          error: "Username must be 3–24 characters using letters, numbers or underscores."
+          error: "Invalid username"
         }, 400);
       }
 
+      const existing = await env.DB.prepare(
+        "SELECT id FROM users WHERE username = ? LIMIT 1"
+      ).bind(username).first();
+
+      return json({
+        username,
+        available: !existing
+      });
+    }
+
+    // Account registration
+    if (
+      url.pathname === "/api/register" &&
+      request.method === "POST"
+    ) {
       try {
-        const existing = await env.DB.prepare(
-          "SELECT id FROM users WHERE username = ? LIMIT 1"
-        ).bind(username).first();
+        const body = await request.json();
+
+        const username = (
+          body.username || ""
+        ).trim().toLowerCase();
+
+        const displayName = (
+          body.displayName || ""
+        ).trim();
+
+        const identityKey = body.identityPublicKey;
+        const deviceKey = body.devicePublicKey;
+        const deviceName = (
+          body.deviceName || "Unknown device"
+        ).trim();
+
+        if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+          return json({
+            error: "Username must be 3–24 characters using letters, numbers or underscores."
+          }, 400);
+        }
+
+        if (
+          typeof identityKey !== "string" ||
+          identityKey.length < 32 ||
+          identityKey.length > 2048 ||
+          typeof deviceKey !== "string" ||
+          deviceKey.length < 32 ||
+          deviceKey.length > 2048
+        ) {
+          return json({
+            error: "Valid identity and device public keys are required."
+          }, 400);
+        }
+
+        if (displayName.length > 60 || deviceName.length > 80) {
+          return json({
+            error: "Display name or device name is too long."
+          }, 400);
+        }
+
+        const userId = crypto.randomUUID();
+        const deviceId = crypto.randomUUID();
+
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO users
+             (id, username, display_name, identity_public_key)
+             VALUES (?, ?, ?, ?)`
+          ).bind(
+            userId,
+            username,
+            displayName || null,
+            identityKey
+          ),
+
+          env.DB.prepare(
+            `INSERT INTO devices
+             (id, user_id, device_name, public_key)
+             VALUES (?, ?, ?, ?)`
+          ).bind(
+            deviceId,
+            userId,
+            deviceName,
+            deviceKey
+          )
+        ]);
 
         return json({
-          username,
-          available: !existing
-        });
+          success: true,
+          message: "Account created",
+          user: {
+            id: userId,
+            username,
+            displayName: displayName || null
+          },
+          device: {
+            id: deviceId,
+            name: deviceName
+          }
+        }, 201);
+
       } catch (error) {
+        if (
+          error.message &&
+          error.message.toLowerCase().includes("unique")
+        ) {
+          return json({
+            error: "Username is already taken."
+          }, 409);
+        }
+
         return json({
-          error: "Database query failed"
+          error: "Registration failed."
         }, 500);
       }
     }
