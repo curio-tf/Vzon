@@ -76,7 +76,61 @@ export default {
         }, 500);
       }
     }
+    // Search existing V.ZON accounts
+    if (
+      url.pathname === "/api/users/search" &&
+      request.method === "GET"
+    ) {
+      const query = (
+        url.searchParams.get("q") || ""
+      ).trim().toLowerCase();
 
+      if (query.length < 2 || query.length > 40) {
+        return json({
+          users: [],
+          error: "Search must contain 2–40 characters."
+        }, 400);
+      }
+
+      try {
+        const escaped = query.replace(/[\\%_]/g, "\\$&");
+        const pattern = `%${escaped}%`;
+        const prefix = `${escaped}%`;
+
+        const result = await env.DB.prepare(
+          `SELECT
+             id,
+             username,
+             display_name AS displayName
+           FROM users
+           WHERE username LIKE ? ESCAPE '\\'
+              OR COALESCE(display_name, '') LIKE ? ESCAPE '\\'
+           ORDER BY
+             CASE
+               WHEN username = ? THEN 0
+               WHEN username LIKE ? ESCAPE '\\' THEN 1
+               ELSE 2
+             END,
+             username
+           LIMIT 20`
+        ).bind(
+          pattern,
+          pattern,
+          query,
+          prefix
+        ).all();
+
+        return json({
+          users: result.results
+        });
+
+      } catch (error) {
+        return json({
+          users: [],
+          error: "Account search failed."
+        }, 500);
+      }
+    }
     // Account registration
     if (
       url.pathname === "/api/register" &&
