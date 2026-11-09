@@ -5,5 +5,26 @@
   "compatibility_date": "2026-11-09",
   "observability": {
     "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vzon-db",
+      "database_id": "e3deeef5-1bb1-4c44-8eb4-ad59da309410"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CHAT_ROOMS",
+        "class_name": "ChatRoom"
+      }
+    ]
+  },
+  "exports": {
+    "ChatRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
   }
 }
