@@ -14,6 +14,68 @@ function json(data, status = 200) {
   });
 }
 
+function base64Url(bytes) {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function decodeBase64Url(value) {
+  const normalized = value
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+
+async function sha256(value) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value)
+  );
+
+  return Array.from(new Uint8Array(digest))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function getAuthenticatedSession(request, env) {
+  const header = request.headers.get("Authorization") || "";
+  if (!header.startsWith("Bearer ")) return null;
+
+  const token = header.slice(7).trim();
+  if (token.length < 20 || token.length > 200) return null;
+
+  const tokenHash = await sha256(token);
+
+  const session = await env.DB.prepare(
+    `SELECT
+       s.id AS sessionId,
+       s.user_id AS userId,
+       s.device_id AS deviceId,
+       u.username,
+       u.display_name AS displayName,
+       d.device_name AS deviceName
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     JOIN devices d ON d.id = s.device_id
+     WHERE s.token_hash = ?
+       AND s.revoked_at IS NULL
+       AND julianday(s.expires_at) > julianday('now')
+     LIMIT 1`
+  ).bind(tokenHash).first();
+
+  if (session) {
+    await env.DB.prepare(
+      "UPDATE sessions SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?"
+    ).bind(session.sessionId).run();
+  }
+
+  return session;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -76,6 +138,7 @@ export default {
         }, 500);
       }
     }
+
     // Search existing V.ZON accounts
     if (
       url.pathname === "/api/users/search" &&
@@ -123,7 +186,6 @@ export default {
         return json({
           users: result.results
         });
-
       } catch (error) {
         return json({
           users: [],
@@ -131,6 +193,7 @@ export default {
         }, 500);
       }
     }
+
     // Account registration
     if (
       url.pathname === "/api/register" &&
@@ -236,6 +299,274 @@ export default {
         return json({
           error: "Registration failed."
         }, 500);
+      }
+    }
+
+    // Request a device authentication challenge
+    if (
+      url.pathname === "/api/auth/challenge" &&
+      request.method === "POST"
+    ) {
+      try {
+        const body = await request.json();
+        const deviceId = body.deviceId;
+
+        if (
+          typeof deviceId !== "string" ||
+          deviceId.length < 10 ||
+          deviceId.length > 80
+        ) {
+          return json({ error: "Valid device ID required." }, 400);
+        }
+
+        const device = await env.DB.prepare(
+          `SELECT
+             d.id AS deviceId,
+             d.user_id AS userId
+           FROM devices d
+           WHERE d.id = ?
+           LIMIT 1`
+        ).bind(deviceId).first();
+
+        if (!device) {
+          return json({ error: "Device not found." }, 404);
+        }
+
+        const bytes = crypto.getRandomValues(new Uint8Array(32));
+        const nonce = base64Url(bytes);
+        const challengeId = crypto.randomUUID();
+        const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
+        await env.DB.prepare(
+          `INSERT INTO auth_challenges
+           (id, user_id, device_id, nonce, purpose, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        ).bind(
+          challengeId,
+          device.userId,
+          device.deviceId,
+          nonce,
+          "login",
+          expiresAt
+        ).run();
+
+        return json({
+          challengeId,
+          nonce,
+          expiresAt
+        });
+
+      } catch (error) {
+        return json({
+          error: "Could not create authentication challenge."
+        }, 500);
+      }
+    }
+
+    // Verify device signature and create a session
+    if (
+      url.pathname === "/api/auth/verify" &&
+      request.method === "POST"
+    ) {
+      try {
+        const body = await request.json();
+        const challengeId = body.challengeId;
+        const signature = body.signature;
+
+        if (
+          typeof challengeId !== "string" ||
+          challengeId.length > 80 ||
+          typeof signature !== "string" ||
+          signature.length > 200
+        ) {
+          return json({ error: "Invalid authentication request." }, 400);
+        }
+
+        const challenge = await env.DB.prepare(
+          `SELECT
+             id,
+             user_id AS userId,
+             device_id AS deviceId,
+             nonce,
+             purpose,
+             expires_at AS expiresAt,
+             used_at AS usedAt
+           FROM auth_challenges
+           WHERE id = ?
+           LIMIT 1`
+        ).bind(challengeId).first();
+
+        if (
+          !challenge ||
+          challenge.purpose !== "login" ||
+          challenge.usedAt ||
+          !Number.isFinite(Date.parse(challenge.expiresAt)) ||
+          Date.parse(challenge.expiresAt) <= Date.now()
+        ) {
+          return json({ error: "Challenge expired or already used." }, 401);
+        }
+
+        const device = await env.DB.prepare(
+          `SELECT public_key AS publicKey
+           FROM devices
+           WHERE id = ? AND user_id = ?
+           LIMIT 1`
+        ).bind(
+          challenge.deviceId,
+          challenge.userId
+        ).first();
+
+        if (!device) {
+          return json({ error: "Device not found." }, 401);
+        }
+
+        let publicJwk;
+        let signatureBytes;
+
+        try {
+          publicJwk = JSON.parse(device.publicKey);
+          signatureBytes = decodeBase64Url(signature);
+        } catch (error) {
+          return json({ error: "Invalid key or signature format." }, 400);
+        }
+
+        if (signatureBytes.length !== 64) {
+          return json({ error: "Invalid signature." }, 400);
+        }
+
+        const publicKey = await crypto.subtle.importKey(
+          "jwk",
+          publicJwk,
+          {
+            name: "ECDSA",
+            namedCurve: "P-256"
+          },
+          false,
+          ["verify"]
+        );
+
+        const valid = await crypto.subtle.verify(
+          {
+            name: "ECDSA",
+            hash: "SHA-256"
+          },
+          publicKey,
+          signatureBytes,
+          new TextEncoder().encode(challenge.nonce)
+        );
+
+        if (!valid) {
+          return json({ error: "Device signature verification failed." }, 401);
+        }
+
+        // Consume the challenge exactly once
+        const consumed = await env.DB.prepare(
+          `UPDATE auth_challenges
+           SET used_at = CURRENT_TIMESTAMP
+           WHERE id = ?
+             AND used_at IS NULL
+             AND julianday(expires_at) > julianday('now')`
+        ).bind(challengeId).run();
+
+        if (consumed.meta.changes !== 1) {
+          return json({ error: "Challenge expired or already used." }, 401);
+        }
+
+        const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+        const token = base64Url(tokenBytes);
+        const tokenHash = await sha256(token);
+        const sessionId = crypto.randomUUID();
+        const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+        await env.DB.prepare(
+          `INSERT INTO sessions
+           (id, user_id, device_id, token_hash, expires_at)
+           VALUES (?, ?, ?, ?, ?)`
+        ).bind(
+          sessionId,
+          challenge.userId,
+          challenge.deviceId,
+          tokenHash,
+          expiresAt
+        ).run();
+
+        const user = await env.DB.prepare(
+          `SELECT id, username, display_name AS displayName
+           FROM users WHERE id = ?`
+        ).bind(challenge.userId).first();
+
+        return json({
+          success: true,
+          token,
+          expiresAt,
+          user,
+          deviceId: challenge.deviceId
+        });
+
+      } catch (error) {
+        return json({
+          error: "Authentication failed."
+        }, 500);
+      }
+    }
+
+    // Check the current authenticated session
+    if (
+      url.pathname === "/api/auth/me" &&
+      request.method === "GET"
+    ) {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+
+        if (!session) {
+          return json({ error: "Authentication required." }, 401);
+        }
+
+        return json({
+          authenticated: true,
+          user: {
+            id: session.userId,
+            username: session.username,
+            displayName: session.displayName
+          },
+          device: {
+            id: session.deviceId,
+            name: session.deviceName
+          }
+        });
+      } catch (error) {
+        return json({ error: "Session check failed." }, 500);
+      }
+    }
+
+    // Revoke the current session
+    if (
+      url.pathname === "/api/auth/logout" &&
+      request.method === "POST"
+    ) {
+      try {
+        const header = request.headers.get("Authorization") || "";
+        if (!header.startsWith("Bearer ")) {
+          return json({ error: "Authentication required." }, 401);
+        }
+
+        const token = header.slice(7).trim();
+        if (token.length < 20 || token.length > 200) {
+          return json({ error: "Invalid session." }, 401);
+        }
+
+        const tokenHash = await sha256(token);
+
+        await env.DB.prepare(
+          `UPDATE sessions
+           SET revoked_at = CURRENT_TIMESTAMP
+           WHERE token_hash = ?
+             AND revoked_at IS NULL`
+        ).bind(tokenHash).run();
+
+        return json({ success: true });
+      } catch (error) {
+        return json({ error: "Logout failed." }, 500);
       }
     }
 
