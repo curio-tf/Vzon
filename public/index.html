@@ -721,8 +721,71 @@ function finishBulk(message){save();selectedChats.clear();selectionMode=false;re
 function showMuteChoices(ids){if(!ids.length){toast('Hold a chat, then select more.');return}modal(`<h3>Mute notifications</h3><p>Choose how long to mute ${ids.length===1?'this chat':'these chats'}.</p><div class="setting"><strong>8 hours</strong><button class="secondary" data-mute="8">Mute</button></div><div class="setting"><strong>1 week</strong><button class="secondary" data-mute="168">Mute</button></div><div class="setting"><strong>Always</strong><button class="secondary" data-mute="always">Mute</button></div><div class="setting"><strong>Turn notifications back on</strong><button class="secondary" data-mute="off">Unmute</button></div><div class="modal-actions"><button class="secondary" id="cancelMute">Cancel</button></div>`);$('cancelMute').onclick=closeModal;document.querySelectorAll('[data-mute]').forEach(b=>b.onclick=()=>{let v=b.dataset.mute,until=v==='always'?'always':v==='off'?null:Date.now()+Number(v)*3600000;ids.forEach(id=>{let c=state.contacts.find(x=>x.id===id);if(c){if(until===null)delete c.muteUntil;else c.muteUntil=until}});closeModal();finishBulk(v==='off'?'Notifications unmuted':'Notifications muted')})}
 function showExportChoices(ids){if(!ids.length){toast('Select at least one chat to export.');return}modal(`<h3>Export chats</h3><p>Choose a format for ${ids.length} selected conversation(s). Attachments are listed by filename; their binary contents are not embedded in these exports.</p><div class="setting"><div><strong>Plain text (.txt)</strong><small>Readable conversation transcript</small></div><button class="secondary" id="exportTxt">Export</button></div><div class="setting"><div><strong>JSON (.json)</strong><small>Structured chat and message data</small></div><button class="secondary" id="exportJson">Export</button></div><div class="modal-actions"><button class="secondary" id="cancelExport">Cancel</button></div>`);$('cancelExport').onclick=closeModal;$('exportTxt').onclick=()=>downloadChatExport(ids,'txt');$('exportJson').onclick=()=>downloadChatExport(ids,'json')}
 function downloadChatExport(ids,format){let chats=state.contacts.filter(c=>ids.includes(c.id));let content,filename,mime;if(format==='json'){content=JSON.stringify(chats.map(c=>({name:c.name,username:c.handle,id:c.id,exportedAt:new Date().toISOString(),messages:c.messages.map(m=>({from:m.from,type:m.type,text:m.text||null,filename:m.name||null,time:new Date(m.time).toISOString(),duration:m.duration||null}))})),null,2);filename='vzon-chats-export.json';mime='application/json'}else{content=chats.map(c=>`CHAT: ${c.name} (@${c.handle||'group'})\n${'='.repeat(48)}\n`+c.messages.map(m=>`[${new Date(m.time).toLocaleString()}] ${m.from==='me'?'You':c.name}: ${m.type==='text'?m.text:m.type==='sticker'?'[Sticker '+(m.text||'')+']':m.type==='voice'?'[Voice message'+(m.duration?' · '+m.duration:'')+']':'[Attachment: '+(m.name||m.type)+']'}`).join('\n')).join('\n\n');filename='vzon-chats-export.txt';mime='text/plain'}let blob=new Blob([content],{type:mime+';charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);closeModal();toast('Chat export prepared.');}
-$('archiveViewBtn').onclick=()=>{showArchived=!showArchived;selectionMode=false;selectedChats.clear();renderChats()};
-function renderPeople(){let q=$('searchPeople').value.toLowerCase().trim();let items=state.contacts.filter(c=>(c.name+' '+c.handle).toLowerCase().includes(q));let groups=state.contacts.filter(c=>c.isGroup&&(c.name+' '+c.handle).toLowerCase().includes(q));$('peopleList').innerHTML='<div class="eyebrow">Groups</div>'+(groups.map(c=>`<button class="row" data-person="${esc(c.id)}" style="width:100%;text-align:left;background:transparent"><div class="avatar" style="border-radius:15px">${iconSvg('group')}</div><span class="rowmain"><strong>${esc(c.name)}</strong><small>${c.members.length} members · Group</small></span><span class="badge">View</span></button>`).join('')||'<div class="small muted" style="padding:5px 10px 12px">No groups yet. Create one with the icon above.</div>')+'<div class="eyebrow">Your contacts</div>'+(items.filter(c=>!c.isGroup).map(c=>`<button class="row" data-person="${esc(c.id)}" style="width:100%;text-align:left;background:transparent">${avatarMarkup(c)}<span class="rowmain"><strong>${esc(c.name)}</strong><small>@${esc(c.handle)} · ${esc(c.status)}</small></span><span class="badge">View</span></button>`).join('')||'<div class="empty"><h2>No people found</h2><p>Add a contact by username.</p></div>');$('peopleList').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>showPerson(b.dataset.person))}
+$('archiveViewBtn').onclick=()=>{showArchived=!showArchived;selectionMode=false;selectedChats.clear();renderChats()};async function renderPeople(){
+  const requestId=renderPeople._request=(renderPeople._request||0)+1;
+  let q=$('searchPeople').value.toLowerCase().trim();
+  let items=state.contacts.filter(c=>(c.name+' '+c.handle).toLowerCase().includes(q));
+  let groups=state.contacts.filter(c=>c.isGroup&&(c.name+' '+c.handle).toLowerCase().includes(q));
+  let remoteUsers=[];
+
+  if(q.length>=2){
+    try{
+      const response=await fetch('/api/users/search?q='+encodeURIComponent(q));
+      if(!response.ok)throw new Error('Search failed');
+      const data=await response.json();
+      remoteUsers=Array.isArray(data.users)?data.users:[];
+    }catch(e){
+      remoteUsers=[];
+    }
+  }
+
+  if(requestId!==renderPeople._request)return;
+
+  remoteUsers=remoteUsers.filter(u=>
+    u.id &&
+    u.username &&
+    String(u.id)!==String(state.profile.id) &&
+    !state.contacts.some(c=>c.handle.toLowerCase()===u.username.toLowerCase())
+  );
+
+  $('peopleList').innerHTML=
+    '<div class="eyebrow">Groups</div>'+
+    (groups.map(c=>`<button class="row" data-person="${esc(c.id)}" style="width:100%;text-align:left;background:transparent"><div class="avatar" style="border-radius:15px">${iconSvg('group')}</div><span class="rowmain"><strong>${esc(c.name)}</strong><small>${c.members.length} members · Group</small></span><span class="badge">View</span></button>`).join('')||
+    '<div class="small muted" style="padding:5px 10px 12px">No groups yet. Create one with the icon above.</div>')+
+
+    '<div class="eyebrow">Your contacts</div>'+
+    (items.filter(c=>!c.isGroup).map(c=>`<button class="row" data-person="${esc(c.id)}" style="width:100%;text-align:left;background:transparent">${avatarMarkup(c)}<span class="rowmain"><strong>${esc(c.name)}</strong><small>@${esc(c.handle)} · ${esc(c.status)}</small></span><span class="badge">View</span></button>`).join('')||
+    '<div class="small muted" style="padding:5px 10px 12px">No matching saved contacts.</div>')+
+
+    (q.length>=2?
+      '<div class="eyebrow">V.ZON directory</div>'+
+      (remoteUsers.map(u=>`<button class="row" data-directory-user="${esc(u.id)}" style="width:100%;text-align:left;background:transparent"><div class="avatar">${iconSvg('user')}</div><span class="rowmain"><strong>${esc(u.displayName||u.username)}</strong><small>@${esc(u.username)} · V.ZON account</small></span><span class="badge">Add</span></button>`).join('')||
+      '<div class="small muted" style="padding:5px 10px 12px">No new V.ZON accounts found.</div>')
+      :''
+    );
+
+  $('peopleList').querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>showPerson(b.dataset.person));
+
+  $('peopleList').querySelectorAll('[data-directory-user]').forEach(b=>b.onclick=()=>{
+    const u=remoteUsers.find(x=>String(x.id)===b.dataset.directoryUser);
+    if(!u)return;
+    if(state.contacts.some(c=>c.handle.toLowerCase()===u.username.toLowerCase()))return;
+
+    state.contacts.unshift({
+      id:String(u.id),
+      name:u.displayName||u.username,
+      handle:u.username,
+      about:'',
+      photo:'',
+      status:'offline',
+      messages:[]
+    });
+
+    save();
+    renderPeople();
+    toast('Contact added.');
+  });
+}
 function showAddPerson(){modal(`<h3>Add a person</h3><p>This prototype has no remote directory. Enter a person's V.ZON username to add a local contact record.</p><label class="field-label">Display name</label><input class="field" id="newPersonName" placeholder="Name" maxlength="40"><label class="field-label">Username</label><input class="field" id="newPersonHandle" placeholder="username" maxlength="30"><div class="modal-actions"><button class="secondary" id="cancelAddPerson">Cancel</button><button class="primary" id="saveAddPerson">Add contact</button></div>`);$('cancelAddPerson').onclick=closeModal;$('saveAddPerson').onclick=()=>{let name=$('newPersonName').value.trim(),handle=$('newPersonHandle').value.trim().replace(/^@/,'').toLowerCase();if(!name||!handle){toast('Enter both a name and username.');return}if(state.contacts.some(c=>c.handle.toLowerCase()===handle)){toast('That username is already in your contacts.');return}state.contacts.unshift({id:'c_'+rand(),name,handle,about:'',photo:'',status:'offline',messages:[]});save();closeModal();renderAll();toast('Contact added locally.')};}
 function showCreateGroup(){let people=state.contacts.filter(c=>!c.isGroup);modal(`<h3>Create a group</h3><p>Choose at least one contact. Group creation is stored locally in this prototype.</p><label class="field-label">Group name</label><input class="field" id="newGroupName" maxlength="48" placeholder="Group name"><div class="eyebrow">Add members</div><div id="newGroupMembers">${people.map(c=>`<label class="setting group-pick"><span><strong>${esc(c.name)}</strong><small>@${esc(c.handle)}</small></span><input type="checkbox" value="${esc(c.id)}"></label>`).join('')||'<p class="muted small">Add contacts first.</p>'}</div><div class="modal-actions"><button class="secondary" id="cancelCreateGroup">Cancel</button><button class="primary" id="saveCreateGroup">Create group</button></div>`);$('cancelCreateGroup').onclick=closeModal;$('saveCreateGroup').onclick=()=>{let name=$('newGroupName').value.trim(),ids=[...$('newGroupMembers').querySelectorAll('input:checked')].map(x=>x.value);if(!name){toast('Enter a group name.');return}if(!ids.length){toast('Choose at least one member.');return}let g={id:'g_'+rand(),name,handle:'group_'+rand().slice(0,6),about:'Group conversation',photo:'',status:'group',isGroup:true,members:[{id:'me',role:'admin'},...ids.map(id=>({id,role:'member'}))],permissions:{membersCanAdd:true,membersCanShareLink:true},messages:[]};state.contacts.unshift(g);state.groups=state.groups||[];state.groups.push(g.id);save();closeModal();renderAll();toast('Group created.')}}
 function showCallContactPicker(){modal(`<h3>Start a call</h3><p>Search your contacts, then choose an audio or video call.</p><label class="search" style="margin:8px 0 12px"><input id="callContactSearch" placeholder="Search contacts" autocomplete="off"></label><div id="callContactResults" class="call-contact-results"></div><div class="modal-actions"><button class="secondary" id="closeCallPicker">Close</button></div>`);const draw=()=>{let q=$('callContactSearch').value.trim().toLowerCase(),list=state.contacts.filter(c=>!c.isGroup&&(c.name+' '+c.handle).toLowerCase().includes(q));$('callContactResults').innerHTML=list.map(c=>`<div class="row">${avatarMarkup(c,'sm')}<span class="rowmain"><strong>${esc(c.name)}</strong><small>@${esc(c.handle)}</small></span><button class="plain" data-call-contact="${esc(c.id)}" data-kind="voice" aria-label="Audio call">${iconSvg('phone')}</button><button class="plain" data-call-contact="${esc(c.id)}" data-kind="video" aria-label="Video call">${iconSvg('video')}</button></div>`).join('')||'<p class="small muted">No matching contacts.</p>';$('callContactResults').querySelectorAll('[data-call-contact]').forEach(b=>b.onclick=()=>{let id=b.dataset.callContact,kind=b.dataset.kind;closeModal();openChat(id);startCall(kind)})};$('callContactSearch').oninput=draw;$('closeCallPicker').onclick=closeModal;draw()}
