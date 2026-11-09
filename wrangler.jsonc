@@ -1,0 +1,9 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "vzon",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-09",
+  "observability": {
+    "enabled": true
+  }
+}
