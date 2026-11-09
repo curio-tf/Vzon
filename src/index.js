@@ -61,14 +61,20 @@ export default {
         }, 400);
       }
 
-      const existing = await env.DB.prepare(
-        "SELECT id FROM users WHERE username = ? LIMIT 1"
-      ).bind(username).first();
+      try {
+        const existing = await env.DB.prepare(
+          "SELECT id FROM users WHERE username = ? LIMIT 1"
+        ).bind(username).first();
 
-      return json({
-        username,
-        available: !existing
-      });
+        return json({
+          username,
+          available: !existing
+        });
+      } catch (error) {
+        return json({
+          error: "Username check failed."
+        }, 500);
+      }
     }
 
     // Account registration
@@ -89,6 +95,7 @@ export default {
 
         const identityKey = body.identityPublicKey;
         const deviceKey = body.devicePublicKey;
+
         const deviceName = (
           body.deviceName || "Unknown device"
         ).trim();
@@ -112,7 +119,10 @@ export default {
           }, 400);
         }
 
-        if (displayName.length > 60 || deviceName.length > 80) {
+        if (
+          displayName.length > 60 ||
+          deviceName.length > 80
+        ) {
           return json({
             error: "Display name or device name is too long."
           }, 400);
@@ -197,10 +207,8 @@ export default {
       return chatRoom.fetch(request);
     }
 
-    return json({
-      app: "V.ZON",
-      status: "running"
-    });
+    // Serve the website from public/index.html
+    return env.ASSETS.fetch(request);
   }
 };
 
