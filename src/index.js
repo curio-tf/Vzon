@@ -139,11 +139,16 @@ export default {
       }
     }
 
-    // Search existing V.ZON accounts
+    // Search existing V.ZON accounts. Directory access requires a valid session.
     if (
       url.pathname === "/api/users/search" &&
       request.method === "GET"
     ) {
+      const session = await getAuthenticatedSession(request, env);
+      if (!session) {
+        return json({ users: [], error: "Authentication required." }, 401);
+      }
+
       const query = (
         url.searchParams.get("q") || ""
       ).trim().toLowerCase();
