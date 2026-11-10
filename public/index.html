@@ -851,7 +851,7 @@ async function syncRemoteConversations(){
   // Poll every saved V.ZON contact, not only contacts returned by the conversation
   // index. The index can lag or omit a stale direct conversation; resolving the
   // direct conversation by peer ID lets the recipient recover it independently.
-  const targets=state.contacts.filter(c=>c.remote===true&&isRemoteUserContact(c));
+  const targets=state.contacts.filter(c=>isRemoteUserContact(c));
   for(const conversation of (data.conversations||[])){
    if(conversation.type!=='direct')continue;
    const peer=(conversation.members||[]).find(m=>String(m.id)!==authenticatedUserId);
