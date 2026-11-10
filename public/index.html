@@ -1019,7 +1019,7 @@ async function resolveRemoteUserContact(c){
  if(!response.ok)throw new Error(data.error||'Could not look up this V.ZON username.');
  const match=(Array.isArray(data.users)?data.users:[]).find(u=>String(u.username||'').toLowerCase()===handle&&String(u.id)!==String(state.profile.id));
  if(!match)throw new Error('No V.ZON account matches @'+handle+'. Add the correct account from the V.ZON directory.');
- c.id=String(match.id);c.name=match.displayName||c.name||match.username;c.handle=match.username;c.photo=match.photo||c.photo||'';c.status=match.isOnline?'online':'offline';c.remote=true;c.remoteConversationId=null;
+ c.id=String(match.id);if(String(current)!==String(c.id))current=c.id;c.name=match.displayName||c.name||match.username;c.handle=match.username;c.photo=match.photo||c.photo||'';c.status=match.isOnline?'online':'offline';c.remote=true;c.remoteConversationId=null;
  save();renderChats();renderPeople();
  return true;
 }
