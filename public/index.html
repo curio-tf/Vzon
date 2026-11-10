@@ -1042,6 +1042,18 @@ async function authenticateDevice(){
   if(!result.token) throw new Error('The server did not return a session token.');
 
   authToken=result.token;
+ const meResponse=await fetch('/api/auth/me',{
+  headers:{'Authorization':'Bearer '+authToken}
+});
+
+const meData=await meResponse.json();
+
+if(!meResponse.ok){
+  authToken=null;
+  throw new Error(meData.error||'Session verification failed.');
+}
+
+console.log('V.ZON session verified:',meData);
   return result;
 }
 function setupAccountGate(){
