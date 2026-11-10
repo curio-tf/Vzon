@@ -208,7 +208,8 @@ export default {
              id,
              username,
              display_name AS displayName,
-             NULL AS photo,
+             about,
+             avatar_data_url AS photo,
              EXISTS (
                SELECT 1 FROM sessions s
                WHERE s.user_id = users.id
@@ -245,6 +246,31 @@ export default {
       }
     }
 
+    // Update the authenticated user's public profile.
+    if (url.pathname === "/api/profile" && request.method === "PUT") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const body = await request.json();
+        const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+        const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+        const about = typeof body.about === "string" ? body.about.trim() : "";
+        const photo = body.photo === null || body.photo === "" ? null : body.photo;
+        if (!/^[a-z0-9_]{3,24}$/.test(username)) return json({ error: "Username must be 3–24 characters using letters, numbers or underscores." }, 400);
+        if (displayName.length < 1 || displayName.length > 60 || about.length > 120) return json({ error: "Display name or about text is invalid." }, 400);
+        if (photo !== null && (typeof photo !== "string" || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo) || photo.length > 650000)) {
+          return json({ error: "Profile photo must be a supported image smaller than 475 KB." }, 400);
+        }
+        await env.DB.prepare(
+          "UPDATE users SET username = ?, display_name = ?, about = ?, avatar_data_url = ? WHERE id = ?"
+        ).bind(username, displayName, about, photo, session.userId).run();
+        return json({ success: true, user: { id: session.userId, username, displayName, about, photo } });
+      } catch (error) {
+        if (String(error?.message || "").toLowerCase().includes("unique")) return json({ error: "That username is already taken." }, 409);
+        return json({ error: "Could not update profile." }, 500);
+      }
+    }
+
     // Resolve a QR profile against the authenticated account directory.
     if (url.pathname === "/api/users/profile" && request.method === "GET") {
       try {
@@ -256,7 +282,7 @@ export default {
           return json({ error: "A valid V.ZON account ID or username is required." }, 400);
         }
         const user = await env.DB.prepare(
-          `SELECT id, username, display_name AS displayName, NULL AS photo,
+          `SELECT id, username, display_name AS displayName, about, avatar_data_url AS photo,
              EXISTS (
                SELECT 1 FROM sessions s
                WHERE s.user_id = users.id
@@ -729,7 +755,9 @@ export default {
           `SELECT c.id, c.type, c.created_at AS createdAt,
                   self.role AS role,
                   u.id AS memberId, u.username AS memberUsername,
-                  u.display_name AS memberDisplayName, member.role AS memberRole
+                  u.display_name AS memberDisplayName, u.about AS memberAbout, u.avatar_data_url AS memberPhoto,
+                  EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND julianday(s.expires_at) > julianday('now') AND julianday(s.last_used_at) >= julianday('now', '-45 seconds')) AS memberOnline,
+                  member.role AS memberRole
            FROM conversations c
            JOIN conversation_members self
              ON self.conversation_id = c.id AND self.user_id = ?
@@ -758,6 +786,9 @@ export default {
             id: row.memberId,
             username: row.memberUsername,
             displayName: row.memberDisplayName,
+            about: row.memberAbout,
+            photo: row.memberPhoto,
+            isOnline: !!row.memberOnline,
             role: row.memberRole
           });
         }
