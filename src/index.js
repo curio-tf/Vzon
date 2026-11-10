@@ -41,6 +41,26 @@ async function sha256(value) {
     .join("");
 }
 
+
+async function deterministicDirectConversationId(userA, userB) {
+  // RFC 4122 UUIDv5 using the DNS namespace and a stable, sorted account pair.
+  const namespace = Uint8Array.from([
+    0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1,
+    0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8
+  ]);
+  const pair = [userA, userB].sort().join("\\0");
+  const name = new TextEncoder().encode(pair);
+  const input = new Uint8Array(namespace.length + name.length);
+  input.set(namespace, 0);
+  input.set(name, namespace.length);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", input));
+  const bytes = digest.slice(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+  return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+}
+
 async function getAuthenticatedSession(request, env) {
   const header = request.headers.get("Authorization") || "";
   if (!header.startsWith("Bearer ")) return null;
@@ -616,18 +636,24 @@ export default {
 
         if (existing) return json({ conversationId: existing.id, existing: true });
 
-        const conversationId = crypto.randomUUID();
+        // A deterministic ID makes concurrent create requests for the same pair converge.
+        const conversationId = await deterministicDirectConversationId(session.userId, peerUserId);
         await env.DB.batch([
           env.DB.prepare(
-            "INSERT INTO conversations (id, type, created_by) VALUES (?, 'direct', ?)"
+            "INSERT INTO conversations (id, type, created_by) VALUES (?, 'direct', ?) ON CONFLICT(id) DO NOTHING"
           ).bind(conversationId, session.userId),
           env.DB.prepare(
-            "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')"
+            "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member') ON CONFLICT(conversation_id, user_id) DO NOTHING"
           ).bind(conversationId, session.userId),
           env.DB.prepare(
-            "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')"
+            "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member') ON CONFLICT(conversation_id, user_id) DO NOTHING"
           ).bind(conversationId, peerUserId)
         ]);
+
+        const verified = await env.DB.prepare(
+          "SELECT id FROM conversations WHERE id = ? AND type = 'direct' LIMIT 1"
+        ).bind(conversationId).first();
+        if (!verified) return json({ error: "Could not create conversation." }, 500);
 
         return json({ conversationId, existing: false }, 201);
       } catch (error) {
@@ -645,35 +671,42 @@ export default {
 
         const result = await env.DB.prepare(
           `SELECT c.id, c.type, c.created_at AS createdAt,
-                  cm.role
+                  self.role AS role,
+                  u.id AS memberId, u.username AS memberUsername,
+                  u.display_name AS memberDisplayName, member.role AS memberRole
            FROM conversations c
-           JOIN conversation_members cm ON cm.conversation_id = c.id
-           WHERE cm.user_id = ?
-           ORDER BY c.created_at DESC
-           LIMIT 200`
-        ).bind(session.userId).all();
+           JOIN conversation_members self
+             ON self.conversation_id = c.id AND self.user_id = ?
+           JOIN conversation_members member ON member.conversation_id = c.id
+           JOIN users u ON u.id = member.user_id
+           ORDER BY c.created_at DESC, c.id,
+                    CASE WHEN u.id = ? THEN 0 ELSE 1 END, u.username
+           LIMIT 2000`
+        ).bind(session.userId, session.userId).all();
 
-        const conversations = [];
+        const byId = new Map();
         for (const row of result.results || []) {
-          const members = await env.DB.prepare(
-            `SELECT u.id, u.username, u.display_name AS displayName,
-                    cm.role
-             FROM conversation_members cm
-             JOIN users u ON u.id = cm.user_id
-             WHERE cm.conversation_id = ?
-             ORDER BY CASE WHEN u.id = ? THEN 0 ELSE 1 END, u.username`
-          ).bind(row.id, session.userId).all();
-
-          conversations.push({
-            id: row.id,
-            type: row.type,
-            createdAt: row.createdAt,
-            role: row.role,
-            members: members.results || []
+          let conversation = byId.get(row.id);
+          if (!conversation) {
+            if (byId.size >= 200) continue;
+            conversation = {
+              id: row.id,
+              type: row.type,
+              createdAt: row.createdAt,
+              role: row.role,
+              members: []
+            };
+            byId.set(row.id, conversation);
+          }
+          conversation.members.push({
+            id: row.memberId,
+            username: row.memberUsername,
+            displayName: row.memberDisplayName,
+            role: row.memberRole
           });
         }
 
-        return json({ conversations });
+        return json({ conversations: Array.from(byId.values()) });
       } catch (error) {
         return json({ error: "Could not load conversations." }, 500);
       }
