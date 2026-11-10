@@ -816,7 +816,7 @@ export default {
         }
         let body; try { body = JSON.parse(raw); } catch { return json({ error: "Invalid upload data." }, 400); }
         const fileName = typeof body.fileName === "string" ? body.fileName.trim().slice(0, 180) : "attachment";
-        const mimeType = typeof body.mimeType === "string" ? body.mimeType.toLowerCase().slice(0, 120) : "application/octet-stream";
+        const mimeType = typeof body.mimeType === "string" ? body.mimeType.split(";")[0].trim().toLowerCase().slice(0, 120) : "application/octet-stream";
         const dataBase64 = typeof body.dataBase64 === "string" ? body.dataBase64 : "";
         if (!dataBase64 || dataBase64.length > 1400000 || !/^[A-Za-z0-9+/]*={0,2}$/.test(dataBase64)) return json({ error: "Invalid media data." }, 400);
         const allowedMime = /^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/pdf|text\/plain|application\/zip|application\/octet-stream)$/i;
