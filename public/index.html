@@ -848,7 +848,10 @@ async function syncRemoteConversations(){
   // This keeps incoming messages and chat previews synchronized after navigation
   // or when a conversation was opened before its server ID finished syncing.
   const active=state.contacts.find(x=>String(x.id)===String(current));
-  const targets=[];
+  // Poll every saved V.ZON contact, not only contacts returned by the conversation
+  // index. The index can lag or omit a stale direct conversation; resolving the
+  // direct conversation by peer ID lets the recipient recover it independently.
+  const targets=state.contacts.filter(c=>c.remote===true&&isRemoteUserContact(c));
   for(const conversation of (data.conversations||[])){
    if(conversation.type!=='direct')continue;
    const peer=(conversation.members||[]).find(m=>String(m.id)!==authenticatedUserId);
@@ -856,7 +859,11 @@ async function syncRemoteConversations(){
    const contact=state.contacts.find(x=>String(x.id)===String(peer.id));
    if(contact&&isRemoteUserContact(contact)&&!targets.includes(contact))targets.push(contact);
   }
-  if(active&&isRemoteUserContact(active)&&!targets.includes(active))targets.unshift(active);
+  if(active&&isRemoteUserContact(active)){
+   const index=targets.indexOf(active);
+   if(index>0)targets.splice(index,1);
+   if(index!==0)targets.unshift(active);
+  }
   // A small bounded batch avoids flooding the free D1 database on large accounts.
   const batch=targets.slice(0,12);
   for(let i=0;i<batch.length;i+=4){
