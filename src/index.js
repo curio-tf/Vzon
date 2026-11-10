@@ -1064,6 +1064,22 @@ export default {
           ? "UPDATE messages SET delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP), read_at = COALESCE(read_at, CURRENT_TIMESTAMP) WHERE conversation_id = ? AND sender_id <> ? AND id IN (" + placeholders + ")"
           : "UPDATE messages SET delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP) WHERE conversation_id = ? AND sender_id <> ? AND id IN (" + placeholders + ")";
         await env.DB.prepare(sql).bind(conversationId, session.userId, ...messageIds).run();
+        try {
+          const senders = await env.DB.prepare(
+            "SELECT DISTINCT sender_id AS senderId FROM messages WHERE conversation_id = ? AND sender_id <> ? AND id IN (" + placeholders + ")"
+          ).bind(conversationId, session.userId, ...messageIds).all();
+          const senderIds = (senders.results || []).map(row => row.senderId).filter(Boolean);
+          if (senderIds.length) {
+            const room = env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(conversationId));
+            await room.fetch(new Request("https://vzon-chat-room.internal/receipt", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status, messageIds, senderIds })
+            }));
+          }
+        } catch (error) {
+          console.warn("Live receipt notification unavailable; polling will recover it.", error);
+        }
         return json({ success: true, status });
       } catch (error) {
         console.error("Message receipt update failed:", error);
@@ -1301,6 +1317,32 @@ export class ChatRoom extends DurableObject {
       return Response.json({ ticket }, {
         headers: { "Cache-Control": "no-store" }
       });
+    }
+
+    if (url.pathname === "/receipt" && request.method === "POST") {
+      try {
+        const payload = await request.json();
+        if (!["delivered", "read"].includes(payload?.status) ||
+            !Array.isArray(payload?.messageIds) ||
+            !Array.isArray(payload?.senderIds)) {
+          return new Response("Invalid receipt event", { status: 400 });
+        }
+        const message = JSON.stringify({
+          type: "receipt",
+          status: payload.status,
+          messageIds: payload.messageIds.filter(id => typeof id === "string").slice(0, 100)
+        });
+        const senderIds = new Set(payload.senderIds.filter(id => typeof id === "string"));
+        for (const socket of this.ctx.getWebSockets()) {
+          const attachment = socket.deserializeAttachment();
+          if (senderIds.has(attachment?.userId) && socket.readyState === WebSocket.OPEN) {
+            try { socket.send(message); } catch (_) {}
+          }
+        }
+        return Response.json({ success: true });
+      } catch (_) {
+        return new Response("Invalid receipt event", { status: 400 });
+      }
     }
 
     if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
