@@ -730,7 +730,9 @@ $('archiveViewBtn').onclick=()=>{showArchived=!showArchived;selectionMode=false;
 
   if(q.length>=2){
     try{
-      const response=await fetch('/api/users/search?q='+encodeURIComponent(q));
+      const response=await fetch('/api/users/search?q='+encodeURIComponent(q),{
+        headers:authToken?{Authorization:'Bearer '+authToken}:{}
+      });
       if(!response.ok)throw new Error('Search failed');
       const data=await response.json();
       remoteUsers=Array.isArray(data.users)?data.users:[];
