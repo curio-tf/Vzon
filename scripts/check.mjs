@@ -1,0 +1,39 @@
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import vm from "node:vm";
+
+function fail(message) {
+  console.error(message);
+  process.exitCode = 1;
+}
+
+const worker = readFileSync("src/index.js", "utf8");
+const workerCheck = spawnSync(
+  process.execPath,
+  ["--input-type=module", "--check"],
+  { input: worker, encoding: "utf8" }
+);
+if (workerCheck.status !== 0) {
+  fail("Worker JavaScript syntax check failed:\n" + workerCheck.stderr);
+} else {
+  console.log("Worker JavaScript syntax: OK");
+}
+
+const html = readFileSync("public/index.html", "utf8");
+const scriptTags = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+let checked = 0;
+
+for (let index = 0; index < scriptTags.length; index += 1) {
+  const [, attributes, source] = scriptTags[index];
+  if (/\\bsrc\\s*=/.test(attributes)) continue;
+  if (/\\btype\\s*=\\s*["']?(?:application\\/json|importmap)/i.test(attributes)) continue;
+  try {
+    new vm.Script(source, { filename: `public/index.html:inline-script-${index + 1}` });
+    checked += 1;
+  } catch (error) {
+    fail(`Frontend inline script ${index + 1} syntax check failed: ${error.message}`);
+  }
+}
+
+if (checked === 0) fail("No inline JavaScript blocks were found to validate.");
+else if (!process.exitCode) console.log(`Frontend inline JavaScript syntax: OK (${checked} blocks)`);
