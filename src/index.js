@@ -883,28 +883,6 @@ export default {
       });
     }
 
-    // WebSocket connection
-    if (url.pathname === "/ws") {
-      if (request.headers.get("Upgrade") !== "websocket") {
-        return new Response("WebSocket upgrade required", {
-          status: 426
-        });
-      }
-
-      const room = url.searchParams.get("room");
-
-      if (!room) {
-        return new Response("Room ID required", {
-          status: 400
-        });
-      }
-
-      const id = env.CHAT_ROOMS.idFromName(room);
-      const chatRoom = env.CHAT_ROOMS.get(id);
-
-      return chatRoom.fetch(request);
-    }
-
     // Serve the website from public/index.html
     return env.ASSETS.fetch(request);
   }
