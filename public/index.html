@@ -387,8 +387,8 @@ img, video, canvas, svg { max-width: 100%; }
 }
 
 
-/* Portrait tablets get the same split-view model with a more compact list column. */
-@media (min-width:640px) and (max-width:999px) and (min-height:650px){
+/* Portrait tablet layout restored from main branch. */
+@media (min-width:760px) and (max-width:999px) and (min-height:700px){
   :root{--desktop-nav-width:64px;--desktop-list-width:286px;--desktop-workspace-left:350px}
   .app{width:100%;max-width:none;height:100dvh;margin:0;border:0;border-radius:0;box-shadow:none;overflow:hidden}
   .bottomnav{left:0;right:auto;top:0;bottom:0;width:var(--desktop-nav-width);height:100%;padding:18px 5px;border:0;border-right:1px solid var(--line);flex-direction:column;justify-content:flex-start;gap:7px}
@@ -420,22 +420,7 @@ img, video, canvas, svg { max-width: 100%; }
 }
 
 
-/* iPad/desktop: switch the persistent left list between Chats and People. */
-@media (min-width:640px) and (min-height:650px){
-  #peopleScreen{left:var(--desktop-nav-width);right:auto;width:var(--desktop-list-width);border-right:1px solid var(--line);z-index:3}
-  #peopleScreen .topbar{min-height:66px;padding:12px 13px}
-  #peopleScreen .topbar h1{font-size:22px}
-  #peopleScreen .search{margin:11px 10px 8px;width:auto}
-  #peopleScreen .scroll{width:100%;padding:0 6px 16px}
-}
-@media (min-width:1000px){
-  #peopleScreen .topbar{min-height:72px;padding:14px 17px}
-  #peopleScreen .topbar h1{font-size:24px}
-  #peopleScreen .search{margin:13px 14px 9px;width:auto}
-  #peopleScreen .scroll{width:100%;padding:0 9px 18px}
-}
 
- .voice-player{gap:9px;min-width:230px}.voice-player .voice-track{min-width:105px}.voice-player [data-speed]{width:43px;height:32px;flex:0 0 43px;border-radius:18px;background:#ffffff22;color:inherit;font-size:11px;font-weight:750}.voice-size{display:block;text-align:right;font-size:9px;opacity:.72;margin-top:2px}.voice-error{display:block;color:#ffd2d8;font-size:10px;max-width:180px}.photo-unavailable{min-width:180px;min-height:96px;display:grid;place-items:center;border-radius:10px;background:var(--surface2);color:var(--muted);font-size:12px;padding:12px}.voice-player [data-progress]{touch-action:pan-x;cursor:pointer}
 /* Conversation actions: compact anchored menu, never a centered dialog */
 .chat-action-menu{position:fixed;z-index:25;min-width:218px;max-width:min(270px,calc(100vw - 24px));padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:15px;box-shadow:0 16px 48px #0006;display:none}
 .chat-action-menu.show{display:block;animation:menuIn .12s ease-out}
@@ -989,7 +974,7 @@ function editProfile(){
 }
 function fileData(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function optimizePhoto(file,maxSide=2048,quality=.92){return new Promise((resolve,reject)=>{let reader=new FileReader();reader.onerror=reject;reader.onload=()=>{let img=new Image();img.onerror=reject;img.onload=()=>{let scale=Math.min(1,maxSide/Math.max(img.width,img.height)),w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale)),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;let ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,w,h);resolve(canvas.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
-async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';const conversationId=await ensureRemoteConversation(c);const uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})});const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,duration};const sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId:rand(),encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})});const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=dataUrl;message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages();renderChats();toast('Media sent.');}
+async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';const conversationId=await ensureRemoteConversation(c);const uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})});const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};const sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId:rand(),encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})});const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=dataUrl;message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages();renderChats();toast('Media sent.');}
 async function sendText(){let input=$('messageInput'),text=input.value.trim();if(!text||!current)return;let c=state.contacts.find(x=>x.id===current);if(!c)return;if(!isRemoteUserContact(c)){let localMsg={id:rand(),from:'me',type:'text',text,time:Date.now()};if(replyTarget)localMsg.replyTo=replyTarget.id;c.messages.push(localMsg);replyTarget=null;updateReplyPreview();input.value='';input.style.height='42px';save();renderMessages();renderChats();updateComposerAction();input.focus();return}const clientMessageId=rand();input.disabled=true;updateComposerAction();try{const conversationId=await ensureRemoteConversation(c);const data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText(text),contentType:'text'})});const row=data.message;if(!row)throw new Error('The server did not confirm the message.');const message=remoteMessageFromRow(row);if(!message)throw new Error('The server returned an unreadable message.');if(replyTarget)message.replyTo=replyTarget.id;c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));replyTarget=null;updateReplyPreview();input.value='';input.style.height='42px';save();renderMessages();renderChats()}catch(error){toast(error.message||'Message could not be sent.')}finally{input.disabled=false;updateComposerAction();input.focus()}}
 function updateReplyPreview(){let box=$('replyPreview');if(!box)return;box.hidden=!replyTarget;if(replyTarget){$('replyPreviewText').textContent=replyTarget.text||'Attachment';} }
 function beginReply(id){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;replyTarget={id:m.id,text:m.text||m.name||'Attachment'};updateReplyPreview();$('messageInput').focus();$('messageInput').dispatchEvent(new Event('input',{bubbles:true}));$('messageInput').scrollIntoView({block:'nearest',behavior:'smooth'})}
