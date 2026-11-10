@@ -1,4 +1,3 @@
-
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
   "name": "vzon-staging",
@@ -31,5 +30,13 @@
       "type": "durable-object",
       "storage": "sqlite"
     }
-  }
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ChatRoom"
+      ]
+    }
+  ]
 }
