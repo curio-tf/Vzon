@@ -207,7 +207,15 @@ export default {
           `SELECT
              id,
              username,
-             display_name AS displayName
+             display_name AS displayName,
+             NULL AS photo,
+             EXISTS (
+               SELECT 1 FROM sessions s
+               WHERE s.user_id = users.id
+                 AND s.revoked_at IS NULL
+                 AND julianday(s.expires_at) > julianday('now')
+                 AND julianday(s.last_used_at) >= julianday('now', '-45 seconds')
+             ) AS isOnline
            FROM users
            WHERE username LIKE ? ESCAPE '\\'
               OR COALESCE(display_name, '') LIKE ? ESCAPE '\\'
@@ -234,6 +242,36 @@ export default {
           users: [],
           error: "Account search failed."
         }, 500);
+      }
+    }
+
+    // Resolve a QR profile against the authenticated account directory.
+    if (url.pathname === "/api/users/profile" && request.method === "GET") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const id = (url.searchParams.get("id") || "").trim();
+        const username = (url.searchParams.get("username") || "").trim().toLowerCase();
+        if ((!id && !username) || id.length > 80 || username.length > 24) {
+          return json({ error: "A valid V.ZON account ID or username is required." }, 400);
+        }
+        const user = await env.DB.prepare(
+          `SELECT id, username, display_name AS displayName, NULL AS photo,
+             EXISTS (
+               SELECT 1 FROM sessions s
+               WHERE s.user_id = users.id
+                 AND s.revoked_at IS NULL
+                 AND julianday(s.expires_at) > julianday('now')
+                 AND julianday(s.last_used_at) >= julianday('now', '-45 seconds')
+             ) AS isOnline
+           FROM users
+           WHERE (? <> '' AND id = ?) OR (? <> '' AND username = ?)
+           LIMIT 1`
+        ).bind(id, id, username, username).first();
+        if (!user) return json({ error: "V.ZON account not found." }, 404);
+        return json({ user });
+      } catch (error) {
+        return json({ error: "Could not resolve V.ZON profile." }, 500);
       }
     }
 
