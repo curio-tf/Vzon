@@ -827,11 +827,24 @@ async function syncRemoteConversations(){
    if(conversation.type!=='direct')continue;
    const peer=(conversation.members||[]).find(m=>String(m.id)!==authenticatedUserId);
    if(!peer)continue;
+   const peerUsername=String(peer.username||'').trim().replace(/^@/,'').toLowerCase();
    let c=state.contacts.find(x=>String(x.id)===String(peer.id));
+   // Reuse a locally saved contact with the same exact username instead of
+   // creating a duplicate that leaves the currently open chat disconnected.
+   if(!c&&peerUsername){
+    c=state.contacts.find(x=>!x.isGroup&&String(x.handle||'').trim().replace(/^@/,'').toLowerCase()===peerUsername);
+   }
    if(!c){
     c={id:String(peer.id),name:peer.displayName||peer.username,handle:peer.username,about:peer.about||'',photo:peer.photo||'',status:peer.isOnline?'online':'offline',remote:true,remoteConversationId:conversation.id,messages:[]};
     state.contacts.unshift(c);changed=true;
    }else{
+    const oldContactId=String(c.id);
+    if(oldContactId!==String(peer.id)){
+     c.id=String(peer.id);
+     if(String(current)===oldContactId)current=c.id;
+     if(String(state.pinnedChatId||'')===oldContactId)state.pinnedChatId=c.id;
+     changed=true;
+    }
     const nextName=peer.displayName||c.name;
     const nextHandle=peer.username||c.handle;
     const nextAbout=typeof peer.about==='string'?peer.about:c.about;
