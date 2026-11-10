@@ -25,12 +25,6 @@
       }
     ]
   },
-  "exports": {
-    "ChatRoom": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    }
-  },
   "migrations": [
     {
       "tag": "v1",
