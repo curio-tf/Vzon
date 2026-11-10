@@ -1047,8 +1047,29 @@ async function authenticateDevice(){
 function setupAccountGate(){
  const gate=$('accountGate');if(!gate)return;
  const hasAccount=!!(state.account&&state.account.registered&&state.profile&&state.profile.id&&state.profile.handle!=='you');
- if(hasAccount){gate.hidden=true;return}
- gate.hidden=false;
+
+if(hasAccount){
+  gate.hidden=false;
+  const form=$('registerForm');
+  form.hidden=true;
+  $('accountTitle').textContent='Verifying your device';
+  gate.querySelector('.account-intro').textContent='V.ZON is securely checking this device. Please wait.';
+  const err=$('accountError');
+  err.textContent='Authenticating…';
+
+  authenticateDevice().then(()=>{
+    gate.hidden=true;
+    renderAll();
+    setTab('chats');
+  }).catch(error=>{
+    $('accountTitle').textContent='Device authentication failed';
+    err.textContent=error.message||'Could not authenticate this device.';
+    gate.querySelector('.account-intro').textContent='Your saved account data has not been deleted. Do not create another account.';
+  });
+  return;
+}
+
+gate.hidden=false;
  const form=$('registerForm'),user=$('regUsername'),status=$('usernameStatus'),err=$('accountError'),submit=$('registerSubmit');let checkTimer=null,lastCheck='';
  user.addEventListener('input',()=>{user.value=user.value.toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,24);status.textContent='Checking username…';status.style.color='var(--muted)';clearTimeout(checkTimer);checkTimer=setTimeout(async()=>{const v=user.value;if(!/^[a-z0-9_]{3,24}$/.test(v)){status.textContent='Use 3–24 lowercase letters, numbers or underscores.';return}try{const r=await fetch('/api/username/check?username='+encodeURIComponent(v));const d=await r.json();lastCheck=v;status.textContent=d.available?'Username is available.':'That username is already taken.';status.style.color=d.available?'var(--good)':'var(--danger)'}catch{status.textContent='Could not check username. Check your connection.'}},350)});
  form.onsubmit=async e=>{e.preventDefault();err.textContent='';const name=$('regName').value.trim(),username=user.value,pin=$('regPin').value;if(name.length<1){err.textContent='Enter a display name.';return}if(!/^[a-z0-9_]{3,24}$/.test(username)){err.textContent='Choose a valid username first.';return}if(!/^\d{4,12}$/.test(pin)){err.textContent='PIN must be 4–12 digits.';return}submit.disabled=true;submit.textContent='Creating account…';
