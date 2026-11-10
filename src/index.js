@@ -906,9 +906,7 @@ export default {
                                 client_message_id AS clientMessageId,
                                 encrypted_content AS encryptedContent,
                                 content_type AS contentType,
-                                created_at AS createdAt,
-                                delivered_at AS deliveredAt,
-                                read_at AS readAt
+                                created_at AS createdAt
                          FROM messages
                          WHERE conversation_id = ?`;
         if (before && before.length <= 160 && before.includes("|")) {
@@ -935,6 +933,26 @@ export default {
         }
 
         const rows = (result.results || []).reverse();
+        if (rows.length) {
+          try {
+            const ids = rows.map(row => row.id);
+            const placeholders = ids.map(() => "?").join(",");
+            const receipts = await env.DB.prepare(
+              "SELECT id, delivered_at AS deliveredAt, read_at AS readAt FROM messages WHERE conversation_id = ? AND id IN (" + placeholders + ")"
+            ).bind(conversationId, ...ids).all();
+            const receiptById = new Map((receipts.results || []).map(row => [row.id, row]));
+            for (const row of rows) {
+              const receipt = receiptById.get(row.id);
+              if (receipt) {
+                row.deliveredAt = receipt.deliveredAt || null;
+                row.readAt = receipt.readAt || null;
+              }
+            }
+          } catch (error) {
+            // Keep message delivery working while the receipt migration is being applied.
+            console.warn("Message receipt columns are not available yet.");
+          }
+        }
         const oldest = rows[0];
         const nextCursor = oldest ? oldest.createdAt + "|" + oldest.id : null;
         return json({ messages: rows, nextCursor });
