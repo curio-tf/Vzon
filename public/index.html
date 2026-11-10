@@ -738,6 +738,10 @@ $('archiveViewBtn').onclick=()=>{showArchived=!showArchived;selectionMode=false;
       remoteUsers=Array.isArray(data.users)?data.users:[];
     }catch(e){
       remoteUsers=[];
+      if(requestId===renderPeople._request){
+        $('peopleList').innerHTML='<div class="empty"><h2>Search unavailable</h2><p>'+esc(e.message||'Could not search V.ZON accounts. Check your connection and sign-in.')+'</p></div>';
+        return;
+      }
     }
   }
 
@@ -761,7 +765,7 @@ $('archiveViewBtn').onclick=()=>{showArchived=!showArchived;selectionMode=false;
 
     (q.length>=2?
       '<div class="eyebrow">V.ZON directory</div>'+
-      (remoteUsers.map(u=>`<button class="row" data-directory-user="${esc(u.id)}" style="width:100%;text-align:left;background:transparent"><div class="avatar">${iconSvg('user')}</div><span class="rowmain"><strong>${esc(u.displayName||u.username)}</strong><small>@${esc(u.username)} · V.ZON account</small></span><span class="badge">Add</span></button>`).join('')||
+      (remoteUsers.map(u=>`<button class="row" data-directory-user="${esc(u.id)}" style="width:100%;text-align:left;background:transparent">${avatarMarkup({name:u.displayName||u.username,photo:u.photo||''})}<span class="rowmain"><strong>${esc(u.displayName||u.username)}</strong><small>@${esc(u.username)} · ${u.isOnline?'Online':'Offline'}</small></span><span class="badge">Add</span></button>`).join('')||
       '<div class="small muted" style="padding:5px 10px 12px">No new V.ZON accounts found.</div>')
       :''
     );
@@ -778,8 +782,8 @@ $('archiveViewBtn').onclick=()=>{showArchived=!showArchived;selectionMode=false;
       name:u.displayName||u.username,
       handle:u.username,
       about:'',
-      photo:'',
-      status:'offline',
+      photo:u.photo||'',
+      status:u.isOnline?'online':'offline',
       remote:true,
       remoteConversationId:null,
       messages:[]
@@ -974,7 +978,7 @@ function switchQrPanel(which){$('qrShareTab').classList.toggle('active',which===
 function stopQrCamera(){if(qrFrameHandle)cancelAnimationFrame(qrFrameHandle);qrFrameHandle=0;if(qrStream){qrStream.getTracks().forEach(t=>t.stop());qrStream=null}if(qrDetector)qrDetector=null;let v=$('qrVideo');if(v)v.srcObject=null}
 async function startQrCamera(){let v=$('qrVideo');if(!navigator.mediaDevices?.getUserMedia){$('qrScanHint').textContent='Camera access is unavailable here. Open this page from a secure HTTPS address, or choose a QR image.';return}try{qrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});v.srcObject=qrStream;await v.play();$('qrScanHint').textContent='Camera is on. Hold a V.ZON QR code inside the frame.';if('BarcodeDetector' in window){try{qrDetector=new BarcodeDetector({formats:['qr_code']})}catch(e){qrDetector=null}}const scan=async()=>{if(!qrStream||!v.videoWidth){qrFrameHandle=requestAnimationFrame(scan);return}try{let result=null;if(qrDetector){let codes=await qrDetector.detect(v);if(codes.length)result=codes[0].rawValue}else if(window.jsQR){let c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});c.width=v.videoWidth;c.height=v.videoHeight;ctx.drawImage(v,0,0,c.width,c.height);let d=ctx.getImageData(0,0,c.width,c.height);let code=jsQR(d.data,d.width,d.height,{inversionAttempts:'attemptBoth'});if(code)result=code.data}if(result){stopQrCamera();handleScannedQr(result);return}}catch(e){}qrFrameHandle=requestAnimationFrame(scan)};scan()}catch(e){$('qrScanHint').textContent='Camera permission was denied or unavailable. You can choose a QR image instead.'}}
 async function decodeQrImage(file){try{let bmp=await createImageBitmap(file),c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});c.width=bmp.width;c.height=bmp.height;ctx.drawImage(bmp,0,0);let d=ctx.getImageData(0,0,c.width,c.height),code=window.jsQR?jsQR(d.data,d.width,d.height,{inversionAttempts:'attemptBoth'}):null;if(code)handleScannedQr(code.data);else toast('No readable QR code found in that image.')}catch(e){toast('Could not read that image.')}}
-function handleScannedQr(raw){try{let u=new URL(raw);if(u.protocol!=='vzon:')throw new Error();let handle=decodeURIComponent(u.pathname.replace(/^\//,''));let name=u.searchParams.get('name')||handle,id=u.searchParams.get('id')||('scan_'+rand());if(!handle)throw new Error();let found=state.contacts.find(c=>c.handle.toLowerCase()===handle.toLowerCase());if(found){closeModal();showPerson(found.id);return}modal(`<h3>V.ZON profile found</h3><div class="detail-cover"><div class="avatar lg">${esc(initials(name))}</div><h2>${esc(name)}</h2><p>@${esc(handle)}</p></div><p>This QR contains profile details only. Adding them here saves a local contact; it does not verify their identity.</p><div class="modal-actions"><button class="secondary" id="cancelScanned">Cancel</button><button class="primary" id="addScanned">Add contact</button></div>`);$('cancelScanned').onclick=closeModal;$('addScanned').onclick=()=>{state.contacts.unshift({id:'c_'+rand(),name,handle,about:'',photo:'',status:'offline',messages:[]});save();closeModal();renderAll();toast('Contact added on this device.')}}catch(e){toast('That is not a V.ZON profile QR code.')}}
+async function handleScannedQr(raw){try{let u=new URL(raw);if(u.protocol!=='vzon:')throw new Error('Not a V.ZON QR code.');let handle=decodeURIComponent(u.pathname.replace(/^\\//,''));let userId=u.searchParams.get('id')||'';if(!handle||!userId)throw new Error('This QR code is incomplete or from an older local-only profile. Ask the person to refresh their V.ZON QR code.');const data=await chatApi('/api/users/profile?id='+encodeURIComponent(userId));const person=data.user;if(!person||String(person.id)!==String(userId))throw new Error('That V.ZON account could not be found.');let found=state.contacts.find(c=>String(c.id)===String(person.id));if(found){found.name=person.displayName||person.username;found.handle=person.username;found.photo=person.photo||'';found.status=person.isOnline?'online':'offline';found.remote=true;save();closeModal();showPerson(found.id);return}modal(`<h3>V.ZON profile found</h3><div class="detail-cover">${avatarMarkup({name:person.displayName||person.username,photo:person.photo||''},'lg')}<h2>${esc(person.displayName||person.username)}</h2><p>@${esc(person.username)}</p><span class="pill">${person.isOnline?'Online':'Offline'}</span></div><p>This account was verified with the V.ZON directory.</p><div class="modal-actions"><button class="secondary" id="cancelScanned">Cancel</button><button class="primary" id="addScanned">Add contact</button></div>`);$('cancelScanned').onclick=closeModal;$('addScanned').onclick=()=>{state.contacts.unshift({id:String(person.id),name:person.displayName||person.username,handle:person.username,about:person.about||'',photo:person.photo||'',status:person.isOnline?'online':'offline',remote:true,remoteConversationId:null,messages:[]});save();closeModal();renderAll();toast('Verified V.ZON contact added. Open the chat to message them.')}}catch(e){toast(e.message||'That is not a valid V.ZON profile QR code.')}}
 function copy(s){if(navigator.clipboard?.writeText)navigator.clipboard.writeText(s).then(()=>toast('Copied.')).catch(()=>toast(s));else toast(s)}
 $('exportBtn').onclick=()=>{let blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='vzon-local-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('resetBtn').onclick=()=>{modal(`<h3>Reset V.ZON prototype?</h3><p>This clears local contacts, messages, profile and settings on this device.</p><div class="modal-actions"><button class="secondary" id="cancelReset">Cancel</button><button class="primary danger" id="confirmReset">Reset everything</button></div>`);$('cancelReset').onclick=closeModal;$('confirmReset').onclick=()=>{localStorage.removeItem(KEY);state=defaultState();save();closeModal();theme();setTab('chats');toast('Prototype data reset.')}};
@@ -1114,7 +1118,7 @@ gate.hidden=false;
    const userData=data.user||{};const permanentId=userData.id||userData.userId||data.userId||data.id;
    if(!permanentId)throw new Error('The server registered the request but did not return a V.ZON ID. Do not retry yet; contact support.');
    state.profile.name=name;state.profile.handle=username;state.profile.id=String(permanentId);state.pin=pin;state.account={registered:true,createdAt:Date.now(),deviceId:(data.device&&(data.device.id||data.device.deviceId))||data.deviceId||null};
-   state.contacts=[];state.groups=[];state.calls=[];save();gate.hidden=true;renderAll();setTab('chats');toast('V.ZON account created. Save your V.ZON ID somewhere safe: '+state.profile.id);
+   state.contacts=[];state.groups=[];state.calls=[];save();err.textContent='Account created. Signing this device in…';await authenticateDevice();gate.hidden=true;renderAll();setTab('chats');startChatSync();toast('V.ZON account created. Save your V.ZON ID somewhere safe: '+state.profile.id);
   }catch(ex){err.textContent=ex.message||'Could not create account. Try again.'}
   finally{submit.disabled=false;submit.textContent='Create V.ZON account'}
  };
