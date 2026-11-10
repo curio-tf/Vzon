@@ -20,20 +20,21 @@ if (workerCheck.status !== 0) {
 }
 
 const html = readFileSync("public/index.html", "utf8");
-const scriptTags = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 let checked = 0;
 
 for (let index = 0; index < scriptTags.length; index += 1) {
-  const [, attributes, source] = scriptTags[index];
-  if (/\\bsrc\\s*=/.test(attributes)) continue;
-  if (/\\btype\\s*=\\s*["']?(?:application\\/json|importmap)/i.test(attributes)) continue;
+  const attributes = scriptTags[index][1];
+  const source = scriptTags[index][2];
+  if (/\bsrc\s*=/.test(attributes)) continue;
+  if (/\btype\s*=\s*["']?(?:application\/json|importmap)/i.test(attributes)) continue;
   try {
-    new vm.Script(source, { filename: `public/index.html:inline-script-${index + 1}` });
+    new vm.Script(source, { filename: "public/index.html:inline-script-" + (index + 1) });
     checked += 1;
   } catch (error) {
-    fail(`Frontend inline script ${index + 1} syntax check failed: ${error.message}`);
+    fail("Frontend inline script " + (index + 1) + " syntax check failed: " + error.message);
   }
 }
 
 if (checked === 0) fail("No inline JavaScript blocks were found to validate.");
-else if (!process.exitCode) console.log(`Frontend inline JavaScript syntax: OK (${checked} blocks)`);
+else if (!process.exitCode) console.log("Frontend inline JavaScript syntax: OK (" + checked + " blocks)");
