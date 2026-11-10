@@ -1001,6 +1001,49 @@ async function saveAccountKeys(identityPrivate,devicePrivate){
     };
   });
 }
+
+      let authToken=null;
+
+async function authenticateDevice(){
+  if(!state.account?.deviceId) throw new Error('Device ID is missing.');
+
+  const keys=await loadAccountKeys();
+
+  const challengeResponse=await fetch('/api/auth/challenge',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({deviceId:state.account.deviceId})
+  });
+
+  const challenge=await challengeResponse.json();
+  if(!challengeResponse.ok) throw new Error(challenge.error||'Could not get login challenge.');
+
+  const signature=await crypto.subtle.sign(
+    {name:'ECDSA',hash:'SHA-256'},
+    keys.devicePrivate,
+    new TextEncoder().encode(challenge.nonce)
+  );
+
+  const signatureBase64=btoa(
+    Array.from(new Uint8Array(signature),b=>String.fromCharCode(b)).join('')
+  ).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+
+  const verifyResponse=await fetch('/api/auth/verify',{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      challengeId:challenge.challengeId,
+      signature:signatureBase64
+    })
+  });
+
+  const result=await verifyResponse.json();
+  if(!verifyResponse.ok) throw new Error(result.error||'Device authentication failed.');
+  if(!result.token) throw new Error('The server did not return a session token.');
+
+  authToken=result.token;
+  return result;
+}
 function setupAccountGate(){
  const gate=$('accountGate');if(!gate)return;
  const hasAccount=!!(state.account&&state.account.registered&&state.profile&&state.profile.id&&state.profile.handle!=='you');
