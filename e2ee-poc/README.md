@@ -17,8 +17,9 @@ From this folder:
 1. Install the pinned SDK: `npm install`
 2. Install the OpenE2EE CLI: `npm install --global @open-e2ee/oe`
 3. Authenticate and create a Sandbox project: `oe auth login`, then `oe new`
-4. Ensure the generated `.env.local` contains `VITE_OPEN_E2EE_SIGNAL_RELAY_URL` (or `OPEN_E2EE_SIGNAL_RELAY_URL`).
-5. Run: `npm run test:e2ee`
+4. Run `npm install` again because `oe new` adds its CLI package to the project manifest.
+5. Ensure the generated `.env.local` contains `VITE_OPEN_E2EE_SIGNAL_RELAY_URL` (or `OPEN_E2EE_SIGNAL_RELAY_URL`).
+6. Run: `npm run test:e2ee`
 
 The script creates two in-memory test identities, sends one encrypted message, waits for recipient-side decryption, checks the plaintext, and shuts down both clients.
 
