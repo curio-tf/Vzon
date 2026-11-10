@@ -6,7 +6,7 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test:e2ee": "node --env-file=.env.local quickstart.mts"
+    "test:e2ee": "node --env-file=.env.local quickstart.mjs"
   },
   "dependencies": {
     "@open-e2ee/signal-protocol-sdk": "14.3.0"
