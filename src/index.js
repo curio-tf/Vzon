@@ -695,33 +695,40 @@ export default {
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
         const before = url.searchParams.get("before");
         let result;
-        if (before && before.length <= 40) {
+        const columns = `SELECT id, sender_id AS senderId,
+                                client_message_id AS clientMessageId,
+                                encrypted_content AS encryptedContent,
+                                content_type AS contentType,
+                                created_at AS createdAt
+                         FROM messages
+                         WHERE conversation_id = ?`;
+        if (before && before.length <= 160 && before.includes("|")) {
+          const splitAt = before.indexOf("|");
+          const beforeTime = before.slice(0, splitAt);
+          const beforeId = before.slice(splitAt + 1);
+          if (!beforeTime || !beforeId || beforeId.length > 80) {
+            return json({ error: "Invalid message cursor." }, 400);
+          }
           result = await env.DB.prepare(
-            `SELECT id, sender_id AS senderId,
-                    client_message_id AS clientMessageId,
-                    encrypted_content AS encryptedContent,
-                    content_type AS contentType,
-                    created_at AS createdAt
-             FROM messages
-             WHERE conversation_id = ? AND created_at < ?
-             ORDER BY created_at DESC
-             LIMIT ?`
+            columns + ` AND (created_at < ? OR (created_at = ? AND id < ?))
+                        ORDER BY created_at DESC, id DESC LIMIT ?`
+          ).bind(conversationId, beforeTime, beforeTime, beforeId, limit).all();
+        } else if (before && before.length <= 40) {
+          // Backward compatibility for timestamp-only cursors.
+          result = await env.DB.prepare(
+            columns + ` AND created_at < ?
+                        ORDER BY created_at DESC, id DESC LIMIT ?`
           ).bind(conversationId, before, limit).all();
         } else {
           result = await env.DB.prepare(
-            `SELECT id, sender_id AS senderId,
-                    client_message_id AS clientMessageId,
-                    encrypted_content AS encryptedContent,
-                    content_type AS contentType,
-                    created_at AS createdAt
-             FROM messages
-             WHERE conversation_id = ?
-             ORDER BY created_at DESC
-             LIMIT ?`
+            columns + ` ORDER BY created_at DESC, id DESC LIMIT ?`
           ).bind(conversationId, limit).all();
         }
 
-        return json({ messages: (result.results || []).reverse() });
+        const rows = (result.results || []).reverse();
+        const oldest = rows[0];
+        const nextCursor = oldest ? oldest.createdAt + "|" + oldest.id : null;
+        return json({ messages: rows, nextCursor });
       } catch (error) {
         return json({ error: "Could not load messages." }, 500);
       }
@@ -740,7 +747,16 @@ export default {
 
         const declaredLength = Number(request.headers.get("Content-Length") || 0);
         if (declaredLength > 140000) return json({ error: "Message is too large." }, 413);
-        const body = await request.json();
+        const rawBody = await request.text();
+        if (new TextEncoder().encode(rawBody).byteLength > 140000) {
+          return json({ error: "Message is too large." }, 413);
+        }
+        let body;
+        try { body = JSON.parse(rawBody); }
+        catch { return json({ error: "Invalid JSON body." }, 400); }
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          return json({ error: "Invalid message body." }, 400);
+        }
         const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
         const encryptedContent = typeof body.encryptedContent === "string" ? body.encryptedContent : "";
         const contentType = typeof body.contentType === "string" ? body.contentType : "text";
