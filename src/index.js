@@ -1266,12 +1266,7 @@ export default {
       }
       const roomId = env.CHAT_ROOMS.idFromName(typingSocketRoute[1]);
       const room = env.CHAT_ROOMS.get(roomId);
-      return room.fetch(new Request("https://vzon-chat-room.internal/connect", {
-        headers: {
-          "Upgrade": "websocket",
-          "Sec-WebSocket-Protocol": protocols.join(", ")
-        }
-      }));
+      return room.fetch(request);
     }
 
     // Legacy unauthenticated room relay is disabled until it has authenticated,
@@ -1308,7 +1303,7 @@ export class ChatRoom extends DurableObject {
       });
     }
 
-    if (url.pathname !== "/connect" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+    if (request.method !== "GET" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Not found", { status: 404 });
     }
     const protocols = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map(value => value.trim());
