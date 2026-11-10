@@ -720,7 +720,7 @@ export default {
              ) = 2
            ORDER BY c.created_at ASC, c.id DESC
            LIMIT 1`
-        ).bind(session.userId, peerUserId).first();
+        ).bind(session.userId, peer.id).first();
 
         if (existing) return json({ conversationId: existing.id, existing: true });
 
@@ -735,7 +735,7 @@ export default {
           ).bind(conversationId, session.userId),
           env.DB.prepare(
             "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member') ON CONFLICT(conversation_id, user_id) DO NOTHING"
-          ).bind(conversationId, peerUserId)
+          ).bind(conversationId, peer.id)
         ]);
 
         const verified = await env.DB.prepare(
@@ -865,12 +865,16 @@ export default {
         }
 
         const peerUserId = typeof body.peerUserId === "string" ? body.peerUserId.trim() : "";
+        const peerUsername = typeof body.peerUsername === "string"
+          ? body.peerUsername.trim().replace(/^@/, "").toLowerCase()
+          : "";
         const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
         const encryptedContent = typeof body.encryptedContent === "string" ? body.encryptedContent : "";
         const contentType = typeof body.contentType === "string" ? body.contentType : "text";
 
-        if (!peerUserId || peerUserId.length > 80 || peerUserId === session.userId) {
-          return json({ error: "A valid recipient account is required." }, 400);
+        if ((!peerUserId && !/^[a-z0-9_]{3,24}$/.test(peerUsername)) ||
+            peerUserId.length > 80 || peerUserId === session.userId) {
+          return json({ error: "A valid recipient account or username is required." }, 400);
         }
         if (!/^[a-zA-Z0-9_-]{8,100}$/.test(clientMessageId)) {
           return json({ error: "A valid client message ID is required." }, 400);
@@ -882,10 +886,15 @@ export default {
           return json({ error: "This endpoint currently accepts text messages only." }, 415);
         }
 
-        const peer = await env.DB.prepare(
-          "SELECT id FROM users WHERE id = ? LIMIT 1"
-        ).bind(peerUserId).first();
-        if (!peer) return json({ error: "Recipient account not found." }, 404);
+        const peer = peerUserId
+          ? await env.DB.prepare(
+              "SELECT id, username, display_name AS displayName, avatar_data_url AS photo FROM users WHERE id = ? LIMIT 1"
+            ).bind(peerUserId).first()
+          : await env.DB.prepare(
+              "SELECT id, username, display_name AS displayName, avatar_data_url AS photo FROM users WHERE username = ? LIMIT 1"
+            ).bind(peerUsername).first();
+        if (!peer) return json({ error: "Recipient V.ZON account not found." }, 404);
+        if (peer.id === session.userId) return json({ error: "You cannot message your own account." }, 400);
 
         const existing = await env.DB.prepare(
           `SELECT c.id
@@ -905,7 +914,7 @@ export default {
              ) = 2
            ORDER BY c.created_at ASC, c.id DESC
            LIMIT 1`
-        ).bind(session.userId, peerUserId).first();
+        ).bind(session.userId, peer.id).first();
 
         const conversationId = existing
           ? existing.id
@@ -935,7 +944,7 @@ export default {
             ).bind(conversationId, session.userId),
             env.DB.prepare(
               "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member') ON CONFLICT(conversation_id, user_id) DO NOTHING"
-            ).bind(conversationId, peerUserId)
+            ).bind(conversationId, peer.id)
           );
         }
         statements.push(insertMessage);
@@ -963,6 +972,7 @@ export default {
         return json({
           success: true,
           conversationId,
+          recipient: peer,
           message: saved
         }, 201);
       } catch (error) {
