@@ -1234,6 +1234,46 @@ export default {
       }
     }
 
+    // Short-lived, conversation-scoped tickets authenticate typing WebSockets
+    // without putting a long-lived session token in the WebSocket URL.
+    const typingTicketRoute = url.pathname.match(/^\/api\/typing\/([a-f0-9-]{36})\/ticket$/i);
+    if (typingTicketRoute && request.method === "POST") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const conversationId = typingTicketRoute[1];
+        const membership = await env.DB.prepare(
+          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
+        ).bind(conversationId, session.userId).first();
+        if (!membership) return json({ error: "Conversation not found." }, 404);
+        const roomId = env.CHAT_ROOMS.idFromName(conversationId);
+        const room = env.CHAT_ROOMS.get(roomId);
+        return room.fetch(new Request("https://vzon-chat-room.internal/ticket", {
+          method: "POST",
+          headers: { "X-Vzon-User-Id": session.userId }
+        }));
+      } catch (error) {
+        console.error("Typing ticket request failed:", error);
+        return json({ error: "Could not start typing presence." }, 500);
+      }
+    }
+
+    const typingSocketRoute = url.pathname.match(/^\/api\/typing\/([a-f0-9-]{36})$/i);
+    if (typingSocketRoute && request.method === "GET" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      const protocols = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map(value => value.trim()).filter(Boolean);
+      if (!protocols.includes("vzon-typing") || !protocols.some(value => value.startsWith("vzon-ticket."))) {
+        return new Response("A valid typing ticket is required.", { status: 401 });
+      }
+      const roomId = env.CHAT_ROOMS.idFromName(typingSocketRoute[1]);
+      const room = env.CHAT_ROOMS.get(roomId);
+      return room.fetch(new Request("https://vzon-chat-room.internal/connect", {
+        headers: {
+          "Upgrade": "websocket",
+          "Sec-WebSocket-Protocol": protocols.join(", ")
+        }
+      }));
+    }
+
     // Legacy unauthenticated room relay is disabled until it has authenticated,
     // membership-checked, encrypted message handling.
     if (url.pathname === "/ws") {
@@ -1254,31 +1294,75 @@ export class ChatRoom extends DurableObject {
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/ticket" && request.method === "POST") {
+      const userId = request.headers.get("X-Vzon-User-Id") || "";
+      if (!userId) return new Response("Unauthorized", { status: 401 });
+      const ticket = crypto.randomUUID();
+      await this.ctx.storage.put("typing-ticket:" + ticket, {
+        userId,
+        expiresAt: Date.now() + 20000
+      });
+      return Response.json({ ticket }, {
+        headers: { "Cache-Control": "no-store" }
+      });
+    }
+
+    if (url.pathname !== "/connect" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Not found", { status: 404 });
+    }
+    const protocols = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map(value => value.trim());
+    const ticketProtocol = protocols.find(value => value.startsWith("vzon-ticket."));
+    const ticket = ticketProtocol?.slice("vzon-ticket.".length) || "";
+    if (!protocols.includes("vzon-typing") || !ticket) {
+      return new Response("Typing ticket required", { status: 401 });
+    }
+    const ticketKey = "typing-ticket:" + ticket;
+    const record = await this.ctx.storage.get(ticketKey);
+    await this.ctx.storage.delete(ticketKey);
+    if (!record?.userId || record.expiresAt < Date.now()) {
+      return new Response("Typing ticket expired", { status: 401 });
+    }
+
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-
     this.ctx.acceptWebSocket(server);
-
-    server.send(JSON.stringify({
-      type: "connected",
-      message: "Connected to V.ZON chat room"
-    }));
-
+    server.serializeAttachment({ userId: record.userId });
+    server.send(JSON.stringify({ type: "connected" }));
     return new Response(null, {
       status: 101,
-      webSocket: client
+      webSocket: client,
+      headers: { "Sec-WebSocket-Protocol": "vzon-typing" }
     });
   }
 
-  async webSocketMessage(ws, message) {
+  broadcastTyping(type, userId) {
+    const payload = JSON.stringify({ type, userId });
     for (const socket of this.ctx.getWebSockets()) {
-      if (socket.readyState === WebSocket.OPEN) {
-        socket.send(message);
+      const recipient = socket.deserializeAttachment()?.userId;
+      if (recipient && recipient !== userId && socket.readyState === WebSocket.OPEN) {
+        try { socket.send(payload); } catch (_) {}
       }
     }
   }
 
-  async webSocketClose(ws, code, reason) {
-    ws.close(code, reason);
+  async webSocketMessage(ws, message) {
+    const userId = ws.deserializeAttachment()?.userId;
+    if (!userId) return;
+    let payload;
+    try { payload = JSON.parse(typeof message === "string" ? message : await new Response(message).text()); }
+    catch { return; }
+    if (payload?.type !== "typing" && payload?.type !== "stopped") return;
+    this.broadcastTyping(payload.type, userId);
+  }
+
+  async webSocketClose(ws) {
+    const userId = ws.deserializeAttachment()?.userId;
+    if (userId) this.broadcastTyping("stopped", userId);
+  }
+
+  async webSocketError(ws) {
+    const userId = ws.deserializeAttachment()?.userId;
+    if (userId) this.broadcastTyping("stopped", userId);
   }
 }
