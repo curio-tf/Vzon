@@ -819,10 +819,13 @@ async function syncRemoteConversations(){
  if(!authToken||syncRemoteRunning)return;syncRemoteRunning=true;
  try{
   const data=await chatApi('/api/conversations');
+  const authenticatedUserId=String(data.currentUserId||state.profile.id);
+  if(!authenticatedUserId)throw new Error('Server did not identify the signed-in account.');
+  if(String(state.profile.id)!==authenticatedUserId){state.profile.id=authenticatedUserId;save();}
   let changed=false;
   for(const conversation of (data.conversations||[])){
    if(conversation.type!=='direct')continue;
-   const peer=(conversation.members||[]).find(m=>String(m.id)!==String(state.profile.id));
+   const peer=(conversation.members||[]).find(m=>String(m.id)!==authenticatedUserId);
    if(!peer)continue;
    let c=state.contacts.find(x=>String(x.id)===String(peer.id));
    if(!c){
@@ -847,7 +850,7 @@ async function syncRemoteConversations(){
   const targets=[];
   for(const conversation of (data.conversations||[])){
    if(conversation.type!=='direct')continue;
-   const peer=(conversation.members||[]).find(m=>String(m.id)!==String(state.profile.id));
+   const peer=(conversation.members||[]).find(m=>String(m.id)!==authenticatedUserId);
    if(!peer)continue;
    const contact=state.contacts.find(x=>String(x.id)===String(peer.id));
    if(contact&&isRemoteUserContact(contact)&&!targets.includes(contact))targets.push(contact);
@@ -1118,6 +1121,15 @@ if(!meResponse.ok){
   authToken=null;
   throw new Error(meData.error||'Session verification failed.');
 }
+if(!meData.user?.id) {
+  authToken=null;
+  throw new Error('The server did not return the signed-in account ID.');
+}
+// The authenticated session is authoritative; local profile data can be stale.
+state.profile.id=String(meData.user.id);
+state.profile.handle=String(meData.user.username||state.profile.handle);
+state.profile.name=String(meData.user.displayName||state.profile.name);
+save();
 
 console.log('V.ZON session verified:',meData);
   return result;
