@@ -839,7 +839,7 @@ export default {
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT ?`
         ).bind(session.userId, session.userId, limit).all();
-        const rows = (result.results || []).reverse();
+        const rows = result.results || [];
         return json({ currentUserId: session.userId, messages: rows });
       } catch (error) {
         console.error("Inbox retrieval failed:", error);
