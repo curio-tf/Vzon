@@ -819,7 +819,10 @@ async function syncRemoteConversations(){
  if(!authToken||syncRemoteRunning)return;syncRemoteRunning=true;
  try{
   const data=await chatApi('/api/conversations');
-  const authenticatedUserId=String(data.currentUserId||state.profile.id);
+  let inboxData={messages:[]};
+  try{inboxData=await chatApi('/api/messages/inbox?limit=200');}
+  catch(error){console.warn('Independent inbox sync unavailable:',error);}
+  const authenticatedUserId=String(data.currentUserId||inboxData.currentUserId||state.profile.id);
   if(!authenticatedUserId)throw new Error('Server did not identify the signed-in account.');
   if(String(state.profile.id)!==authenticatedUserId){state.profile.id=authenticatedUserId;save();}
   let changed=false;
@@ -861,6 +864,27 @@ async function syncRemoteConversations(){
   // recipient delivery depend on a locally saved contact or a UUID-shaped contact ID.
   const active=state.contacts.find(x=>String(x.id)===String(current));
   const directTargets=[];
+  // Discover incoming messages directly from D1 membership, even if the
+  // conversation index is stale or the local contact list is incomplete.
+  for(const row of (inboxData.messages||[])){
+   const peerId=String(row.peerUserId||'');
+   const peerUsername=String(row.peerUsername||'').trim().replace(/^@/,'').toLowerCase();
+   const conversationId=String(row.conversationId||'');
+   if(!peerId||!peerUsername||!conversationId)continue;
+   let contact=state.contacts.find(x=>String(x.id)===peerId);
+   if(!contact)contact=state.contacts.find(x=>!x.isGroup&&String(x.handle||'').trim().replace(/^@/,'').toLowerCase()===peerUsername);
+   if(!contact){
+    contact={id:peerId,name:row.peerDisplayName||peerUsername,handle:peerUsername,about:'',photo:row.peerPhoto||'',status:'offline',remote:true,remoteConversationId:conversationId,messages:[]};
+    state.contacts.unshift(contact);changed=true;
+   }else{
+    const oldId=String(contact.id);
+    if(oldId!==peerId){contact.id=peerId;if(String(current)===oldId)current=peerId;changed=true;}
+    if(contact.handle!==peerUsername||contact.remoteConversationId!==conversationId||!contact.remote){changed=true;}
+    contact.handle=peerUsername;contact.name=row.peerDisplayName||contact.name;contact.photo=row.peerPhoto||contact.photo||'';contact.remote=true;contact.remoteConversationId=conversationId;
+   }
+   contact.isGroup=false;
+   if(!directTargets.some(item=>item.conversationId===conversationId))directTargets.push({contact,conversationId});
+  }
   for(const conversation of (data.conversations||[])){
    if(conversation.type!=='direct')continue;
    const peer=(conversation.members||[]).find(m=>String(m.id)!==authenticatedUserId);
@@ -873,7 +897,7 @@ async function syncRemoteConversations(){
    contact.isGroup=false;
    contact.remote=true;
    contact.remoteConversationId=conversation.id;
-   directTargets.push({contact,conversationId:conversation.id});
+   if(!directTargets.some(item=>item.conversationId===conversation.id))directTargets.push({contact,conversationId:conversation.id});
   }
   if(changed){save();renderChats();renderPeople();}
   if(active){
