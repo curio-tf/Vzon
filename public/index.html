@@ -818,7 +818,9 @@ let syncRemoteRunning=false;
 async function syncRemoteConversations(){
  if(!authToken||syncRemoteRunning)return;syncRemoteRunning=true;
  try{
-  const data=await chatApi('/api/conversations');
+  let data={currentUserId:state.profile.id,conversations:[]};
+  try{data=await chatApi('/api/conversations');}
+  catch(error){console.warn('Conversation index unavailable; using inbox discovery:',error);}
   let inboxData={messages:[]};
   try{inboxData=await chatApi('/api/messages/inbox?limit=200');}
   catch(error){console.warn('Independent inbox sync unavailable:',error);}
