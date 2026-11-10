@@ -840,19 +840,6 @@ export default {
            LIMIT ?`
         ).bind(session.userId, session.userId, limit).all();
         const rows = (result.results || []).reverse();
-        if (rows.length) {
-          const ids = rows.map(row => row.id);
-          const placeholders = ids.map(() => "?").join(",");
-          const receipts = await env.DB.prepare(
-            "SELECT id, delivered_at AS deliveredAt, read_at AS readAt FROM messages WHERE id IN (" + placeholders + ")"
-          ).bind(...ids).all();
-          const receiptById = new Map((receipts.results || []).map(row => [row.id, row]));
-          for (const row of rows) {
-            const receipt = receiptById.get(row.id);
-            row.deliveredAt = receipt?.deliveredAt || null;
-            row.readAt = receipt?.readAt || null;
-          }
-        }
         return json({ currentUserId: session.userId, messages: rows });
       } catch (error) {
         console.error("Inbox retrieval failed:", error);
