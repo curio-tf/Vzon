@@ -1009,16 +1009,30 @@ function editProfile(){
 function fileData(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function optimizePhoto(file,maxSide=2048,quality=.92){return new Promise((resolve,reject)=>{let reader=new FileReader();reader.onerror=reject;reader.onload=()=>{let img=new Image();img.onerror=reject;img.onload=()=>{let scale=Math.min(1,maxSide/Math.max(img.width,img.height)),w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale)),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;let ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,w,h);resolve(canvas.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
 async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';let conversationId=await ensureRemoteConversation(c),uploaded;try{uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};const clientMessageId=rand();let sent;try{sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=dataUrl;message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages(true);renderChats();toast('Media sent.');}
+async function resolveRemoteUserContact(c){
+ if(!c||c.isGroup)return false;
+ if(isRemoteUserContact(c))return true;
+ const handle=String(c.handle||'').trim().replace(/^@/,'').toLowerCase();
+ if(!handle)throw new Error('This contact has no V.ZON username. Add the person from the V.ZON directory first.');
+ const response=await fetch('/api/users/search?q='+encodeURIComponent(handle),{headers:authToken?{Authorization:'Bearer '+authToken}:{},cache:'no-store'});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error||'Could not look up this V.ZON username.');
+ const match=(Array.isArray(data.users)?data.users:[]).find(u=>String(u.username||'').toLowerCase()===handle&&String(u.id)!==String(state.profile.id));
+ if(!match)throw new Error('No V.ZON account matches @'+handle+'. Add the correct account from the V.ZON directory.');
+ c.id=String(match.id);c.name=match.displayName||c.name||match.username;c.handle=match.username;c.photo=match.photo||c.photo||'';c.status=match.isOnline?'online':'offline';c.remote=true;c.remoteConversationId=null;
+ save();renderChats();renderPeople();
+ return true;
+}
 async function sendText(){
  const input=$('messageInput'),text=input.value.trim();
  if(!text||!current)return;
  const c=state.contacts.find(x=>String(x.id)===String(current));
  if(!c)return;
- if(!isRemoteUserContact(c)){toast('This contact is not connected to a V.ZON account yet. Message was not sent.');return}
  const clientMessageId=crypto.randomUUID();
  const encryptedContent=encodeRemoteText(text);
  input.disabled=true;updateComposerAction();
  try{
+  await resolveRemoteUserContact(c);
   // One authenticated server operation resolves/creates the direct conversation
   // and commits the message together. This avoids stale client conversation IDs.
   const result=await chatApi('/api/messages/send',{
