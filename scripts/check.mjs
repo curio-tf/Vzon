@@ -39,11 +39,10 @@ for (let index = 0; index < scriptTags.length; index += 1) {
 if (checked === 0) fail("No inline JavaScript blocks were found to validate.");
 else if (!process.exitCode) console.log("Frontend inline JavaScript syntax: OK (" + checked + " blocks)");
 
-const e2eePoc = readFileSync("e2ee-poc/quickstart.mjs", "utf8");
 const e2eeCheck = spawnSync(
   process.execPath,
-  ["--check"],
-  { input: e2eePoc, encoding: "utf8" }
+  ["--check", "e2ee-poc/quickstart.mjs"],
+  { encoding: "utf8" }
 );
 if (e2eeCheck.status !== 0) {
   fail("E2EE proof-of-concept JavaScript syntax check failed:\n" + e2eeCheck.stderr);
