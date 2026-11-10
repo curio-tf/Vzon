@@ -61,6 +61,34 @@ async function deterministicDirectConversationId(userA, userB) {
   return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
 }
 
+async function readBodyLimited(request, maxBytes) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("BODY_TOO_LARGE");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 async function getAuthenticatedSession(request, env) {
   const header = request.headers.get("Authorization") || "";
   if (!header.startsWith("Bearer ")) return null;
@@ -107,23 +135,13 @@ export default {
       });
     }
 
-    // Database health check
+    // Minimal database health check; never disclose internal schema.
     if (url.pathname === "/health/db") {
       try {
-        const result = await env.DB.prepare(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        ).all();
-
-        return json({
-          app: "V.ZON",
-          database: "connected",
-          tables: result.results
-        });
+        await env.DB.prepare("SELECT 1 AS ok").first();
+        return json({ app: "V.ZON", database: "connected" });
       } catch (error) {
-        return json({
-          app: "V.ZON",
-          database: "error"
-        }, 500);
+        return json({ app: "V.ZON", database: "error" }, 500);
       }
     }
 
@@ -727,6 +745,14 @@ export default {
         const rawLimit = Number(url.searchParams.get("limit") || 50);
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
         const before = url.searchParams.get("before");
+        if (before && (
+          before.length > 160 ||
+          (before.includes("|")
+            ? (!before.slice(0, before.indexOf("|")) || !before.slice(before.indexOf("|") + 1) || before.slice(before.indexOf("|") + 1).length > 80)
+            : before.length > 40)
+        )) {
+          return json({ error: "Invalid message cursor." }, 400);
+        }
         let result;
         const columns = `SELECT id, sender_id AS senderId,
                                 client_message_id AS clientMessageId,
@@ -780,9 +806,11 @@ export default {
 
         const declaredLength = Number(request.headers.get("Content-Length") || 0);
         if (declaredLength > 140000) return json({ error: "Message is too large." }, 413);
-        const rawBody = await request.text();
-        if (new TextEncoder().encode(rawBody).byteLength > 140000) {
-          return json({ error: "Message is too large." }, 413);
+        let rawBody;
+        try { rawBody = await readBodyLimited(request, 140000); }
+        catch (error) {
+          if (error.message === "BODY_TOO_LARGE") return json({ error: "Message is too large." }, 413);
+          return json({ error: "Invalid request body." }, 400);
         }
         let body;
         try { body = JSON.parse(rawBody); }
@@ -805,7 +833,7 @@ export default {
         }
 
         const messageId = crypto.randomUUID();
-        await env.DB.prepare(
+        const insertResult = await env.DB.prepare(
           `INSERT INTO messages
            (id, conversation_id, sender_id, client_message_id, encrypted_content, content_type)
            VALUES (?, ?, ?, ?, ?, ?)
@@ -835,8 +863,12 @@ export default {
         if (saved.conversationId && saved.conversationId !== conversationId) {
           return json({ error: "Message ID conflict." }, 409);
         }
+        if (saved.encryptedContent !== encryptedContent || saved.contentType !== contentType) {
+          return json({ error: "Message ID was already used with different content." }, 409);
+        }
 
-        return json({ message: saved }, 201);
+        const inserted = Number(insertResult?.meta?.changes || 0) > 0;
+        return json({ message: saved, duplicate: !inserted }, inserted ? 201 : 200);
       } catch (error) {
         return json({ error: "Could not save message." }, 500);
       }
