@@ -37,3 +37,12 @@ The hosted Sandbox is useful only for a prototype: published limits include 10,0
 - No reuse of ECDSA login keys for encryption.
 - No claim of E2EE before client-side encryption and authenticated key verification are implemented.
 - No merge, deployment, D1 migration, or destructive local-storage operation as part of this planning step.
+
+
+## Isolated protocol smoke test added
+
+The `e2ee-poc/` folder now contains a separate, non-production smoke test pinned to `@open-e2ee/signal-protocol-sdk@14.3.0`. It creates two temporary in-memory identities, sends one message through the provider's Sandbox relay, and checks recipient-side decryption. It does not touch V.ZON login keys, existing IndexedDB stores, Worker routes, or D1.
+
+This test is only a protocol integration spike. The provider Sandbox is limited (five test accounts, 10,000 delivery units, 2,500 attachment uploads, 100 MB monthly storage, short retention, and inactivity suspension). It is not V.ZON's production relay and does not meet an unlimited/permanent-free production requirement. The SDK has no independent security audit, so it is not approved as a production security dependency. A successful smoke test would prove only that the SDK and Sandbox can exchange one encrypted message.
+
+The test script is intentionally not connected to the existing chat UI. The current branch still requires a production client-platform decision, an independently reviewed cryptographic implementation, durable device-local key storage, V.ZON identity binding and key verification, a suitable self-hosted relay, and full multi-device/recovery testing.
