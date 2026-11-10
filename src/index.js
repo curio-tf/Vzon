@@ -770,6 +770,7 @@ export default {
                   client_message_id AS clientMessageId,
                   encrypted_content AS encryptedContent,
                   content_type AS contentType,
+                  conversation_id AS conversationId,
                   created_at AS createdAt
            FROM messages
            WHERE sender_id = ? AND client_message_id = ?
