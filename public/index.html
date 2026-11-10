@@ -1032,13 +1032,25 @@ async function sendText(){
  const encryptedContent=encodeRemoteText(text);
  input.disabled=true;updateComposerAction();
  try{
-  await resolveRemoteUserContact(c);
-  // One authenticated server operation resolves/creates the direct conversation
-  // and commits the message together. This avoids stale client conversation IDs.
+  // Resolve the recipient and save the message in one server request.
+  // This works for both directory contacts and locally saved username contacts.
   const result=await chatApi('/api/messages/send',{
    method:'POST',
-   body:JSON.stringify({peerUserId:String(c.id),clientMessageId,encryptedContent,contentType:'text'})
+   body:JSON.stringify({
+    peerUserId:isRemoteUserContact(c)?String(c.id):'',
+    peerUsername:String(c.handle||'').trim().replace(/^@/,'').toLowerCase(),
+    clientMessageId,encryptedContent,contentType:'text'
+   })
   });
+  if(result.recipient?.id){
+   const oldId=String(c.id);
+   c.id=String(result.recipient.id);
+   c.name=result.recipient.displayName||c.name;
+   c.handle=result.recipient.username||c.handle;
+   c.photo=result.recipient.photo||c.photo||'';
+   c.remote=true;
+   if(String(current)===oldId)current=c.id;
+  }
   if(!result?.success||!result?.conversationId||!result?.message?.id||
      result.message.clientMessageId!==clientMessageId||
      result.message.conversationId!==result.conversationId){
