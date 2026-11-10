@@ -794,7 +794,7 @@ export default {
           });
         }
 
-        return json({ conversations: Array.from(byId.values()) });
+        return json({ currentUserId: session.userId, conversations: Array.from(byId.values()) });
       } catch (error) {
         return json({ error: "Could not load conversations." }, 500);
       }
