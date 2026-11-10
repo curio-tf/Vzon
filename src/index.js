@@ -4,7 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization"
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, Cache-Control, Pragma"
 };
 
 function json(data, status = 200) {
@@ -835,6 +835,139 @@ export default {
       } catch (error) {
         console.error("Media upload failed:", error);
         return json({ error: "Could not upload media. Confirm the staging media migration has been applied." }, 500);
+      }
+    }
+
+
+    // Atomically resolve a direct conversation and persist a text message.
+    // The client does not need a separate conversation-create request.
+    if (url.pathname === "/api/messages/send" && request.method === "POST") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        let rawBody;
+        try {
+          rawBody = await readBodyLimited(request, 140000);
+        } catch (error) {
+          if (error.message === "BODY_TOO_LARGE") return json({ error: "Message is too large." }, 413);
+          return json({ error: "Invalid request body." }, 400);
+        }
+
+        let body;
+        try {
+          body = JSON.parse(rawBody);
+        } catch {
+          return json({ error: "Invalid JSON body." }, 400);
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          return json({ error: "Invalid message body." }, 400);
+        }
+
+        const peerUserId = typeof body.peerUserId === "string" ? body.peerUserId.trim() : "";
+        const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
+        const encryptedContent = typeof body.encryptedContent === "string" ? body.encryptedContent : "";
+        const contentType = typeof body.contentType === "string" ? body.contentType : "text";
+
+        if (!peerUserId || peerUserId.length > 80 || peerUserId === session.userId) {
+          return json({ error: "A valid recipient account is required." }, 400);
+        }
+        if (!/^[a-zA-Z0-9_-]{8,100}$/.test(clientMessageId)) {
+          return json({ error: "A valid client message ID is required." }, 400);
+        }
+        if (encryptedContent.length < 16 || encryptedContent.length > 120000) {
+          return json({ error: "Message payload is invalid or too large." }, 400);
+        }
+        if (contentType !== "text") {
+          return json({ error: "This endpoint currently accepts text messages only." }, 415);
+        }
+
+        const peer = await env.DB.prepare(
+          "SELECT id FROM users WHERE id = ? LIMIT 1"
+        ).bind(peerUserId).first();
+        if (!peer) return json({ error: "Recipient account not found." }, 404);
+
+        const existing = await env.DB.prepare(
+          `SELECT c.id
+           FROM conversations c
+           WHERE c.type = 'direct'
+             AND EXISTS (
+               SELECT 1 FROM conversation_members
+               WHERE conversation_id = c.id AND user_id = ?
+             )
+             AND EXISTS (
+               SELECT 1 FROM conversation_members
+               WHERE conversation_id = c.id AND user_id = ?
+             )
+             AND (
+               SELECT COUNT(*) FROM conversation_members
+               WHERE conversation_id = c.id
+             ) = 2
+           ORDER BY c.created_at ASC, c.id DESC
+           LIMIT 1`
+        ).bind(session.userId, peerUserId).first();
+
+        const conversationId = existing
+          ? existing.id
+          : await deterministicDirectConversationId(session.userId, peerUserId);
+
+        const insertMessage = env.DB.prepare(
+          `INSERT INTO messages
+           (id, conversation_id, sender_id, client_message_id, encrypted_content, content_type, created_at)
+           VALUES (?, ?, ?, ?, ?, 'text', strftime('%Y-%m-%d %H:%M:%f', 'now'))
+           ON CONFLICT(sender_id, client_message_id) DO NOTHING`
+        ).bind(
+          crypto.randomUUID(),
+          conversationId,
+          session.userId,
+          clientMessageId,
+          encryptedContent
+        );
+
+        const statements = [];
+        if (!existing) {
+          statements.push(
+            env.DB.prepare(
+              "INSERT INTO conversations (id, type, created_by) VALUES (?, 'direct', ?) ON CONFLICT(id) DO NOTHING"
+            ).bind(conversationId, session.userId),
+            env.DB.prepare(
+              "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member') ON CONFLICT(conversation_id, user_id) DO NOTHING"
+            ).bind(conversationId, session.userId),
+            env.DB.prepare(
+              "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member') ON CONFLICT(conversation_id, user_id) DO NOTHING"
+            ).bind(conversationId, peerUserId)
+          );
+        }
+        statements.push(insertMessage);
+        await env.DB.batch(statements);
+
+        const saved = await env.DB.prepare(
+          `SELECT id, sender_id AS senderId,
+                  client_message_id AS clientMessageId,
+                  encrypted_content AS encryptedContent,
+                  content_type AS contentType,
+                  conversation_id AS conversationId,
+                  created_at AS createdAt
+           FROM messages
+           WHERE sender_id = ? AND client_message_id = ?
+           LIMIT 1`
+        ).bind(session.userId, clientMessageId).first();
+
+        if (!saved) return json({ error: "Message was not persisted." }, 500);
+        if (saved.conversationId !== conversationId ||
+            saved.encryptedContent !== encryptedContent ||
+            saved.contentType !== "text") {
+          return json({ error: "Message ID was already used for a different message." }, 409);
+        }
+
+        return json({
+          success: true,
+          conversationId,
+          message: saved
+        }, 201);
+      } catch (error) {
+        console.error("Authenticated text-message send failed:", error);
+        return json({ error: "The server could not persist this message. Check the staging Worker logs." }, 500);
       }
     }
 
