@@ -570,6 +570,232 @@ export default {
       }
     }
 
+    // Authenticated direct conversations and opaque encrypted-message storage
+    if (
+      url.pathname === "/api/conversations/direct" &&
+      request.method === "POST"
+    ) {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const body = await request.json();
+        const peerUserId = typeof body.peerUserId === "string" ? body.peerUserId.trim() : "";
+        if (!peerUserId || peerUserId.length > 80 || peerUserId === session.userId) {
+          return json({ error: "A valid other account is required." }, 400);
+        }
+
+        const peer = await env.DB.prepare(
+          "SELECT id FROM users WHERE id = ? LIMIT 1"
+        ).bind(peerUserId).first();
+        if (!peer) return json({ error: "Account not found." }, 404);
+
+        const existing = await env.DB.prepare(
+          `SELECT c.id
+           FROM conversations c
+           WHERE c.type = 'direct'
+             AND EXISTS (
+               SELECT 1 FROM conversation_members
+               WHERE conversation_id = c.id AND user_id = ?
+             )
+             AND EXISTS (
+               SELECT 1 FROM conversation_members
+               WHERE conversation_id = c.id AND user_id = ?
+             )
+             AND (
+               SELECT COUNT(*) FROM conversation_members
+               WHERE conversation_id = c.id
+             ) = 2
+           LIMIT 1`
+        ).bind(session.userId, peerUserId).first();
+
+        if (existing) return json({ conversationId: existing.id, existing: true });
+
+        const conversationId = crypto.randomUUID();
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO conversations (id, type, created_by) VALUES (?, 'direct', ?)"
+          ).bind(conversationId, session.userId),
+          env.DB.prepare(
+            "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')"
+          ).bind(conversationId, session.userId),
+          env.DB.prepare(
+            "INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')"
+          ).bind(conversationId, peerUserId)
+        ]);
+
+        return json({ conversationId, existing: false }, 201);
+      } catch (error) {
+        return json({ error: "Could not create conversation." }, 500);
+      }
+    }
+
+    if (
+      url.pathname === "/api/conversations" &&
+      request.method === "GET"
+    ) {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const result = await env.DB.prepare(
+          `SELECT c.id, c.type, c.created_at AS createdAt,
+                  cm.role
+           FROM conversations c
+           JOIN conversation_members cm ON cm.conversation_id = c.id
+           WHERE cm.user_id = ?
+           ORDER BY c.created_at DESC
+           LIMIT 200`
+        ).bind(session.userId).all();
+
+        const conversations = [];
+        for (const row of result.results || []) {
+          const members = await env.DB.prepare(
+            `SELECT u.id, u.username, u.display_name AS displayName,
+                    cm.role
+             FROM conversation_members cm
+             JOIN users u ON u.id = cm.user_id
+             WHERE cm.conversation_id = ?
+             ORDER BY CASE WHEN u.id = ? THEN 0 ELSE 1 END, u.username`
+          ).bind(row.id, session.userId).all();
+
+          conversations.push({
+            id: row.id,
+            type: row.type,
+            createdAt: row.createdAt,
+            role: row.role,
+            members: members.results || []
+          });
+        }
+
+        return json({ conversations });
+      } catch (error) {
+        return json({ error: "Could not load conversations." }, 500);
+      }
+    }
+
+    const messageRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages$/i);
+    if (messageRoute && request.method === "GET") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const conversationId = messageRoute[1];
+        const membership = await env.DB.prepare(
+          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
+        ).bind(conversationId, session.userId).first();
+        if (!membership) return json({ error: "Conversation not found." }, 404);
+
+        const rawLimit = Number(url.searchParams.get("limit") || 50);
+        const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
+        const before = url.searchParams.get("before");
+        let result;
+        if (before && before.length <= 40) {
+          result = await env.DB.prepare(
+            `SELECT id, sender_id AS senderId,
+                    client_message_id AS clientMessageId,
+                    encrypted_content AS encryptedContent,
+                    content_type AS contentType,
+                    created_at AS createdAt
+             FROM messages
+             WHERE conversation_id = ? AND created_at < ?
+             ORDER BY created_at DESC
+             LIMIT ?`
+          ).bind(conversationId, before, limit).all();
+        } else {
+          result = await env.DB.prepare(
+            `SELECT id, sender_id AS senderId,
+                    client_message_id AS clientMessageId,
+                    encrypted_content AS encryptedContent,
+                    content_type AS contentType,
+                    created_at AS createdAt
+             FROM messages
+             WHERE conversation_id = ?
+             ORDER BY created_at DESC
+             LIMIT ?`
+          ).bind(conversationId, limit).all();
+        }
+
+        return json({ messages: (result.results || []).reverse() });
+      } catch (error) {
+        return json({ error: "Could not load messages." }, 500);
+      }
+    }
+
+    if (messageRoute && request.method === "POST") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const conversationId = messageRoute[1];
+        const membership = await env.DB.prepare(
+          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
+        ).bind(conversationId, session.userId).first();
+        if (!membership) return json({ error: "Conversation not found." }, 404);
+
+        const declaredLength = Number(request.headers.get("Content-Length") || 0);
+        if (declaredLength > 140000) return json({ error: "Message is too large." }, 413);
+        const body = await request.json();
+        const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
+        const encryptedContent = typeof body.encryptedContent === "string" ? body.encryptedContent : "";
+        const contentType = typeof body.contentType === "string" ? body.contentType : "text";
+
+        if (!/^[a-zA-Z0-9_-]{8,100}$/.test(clientMessageId)) {
+          return json({ error: "A valid client message ID is required." }, 400);
+        }
+        if (encryptedContent.length < 16 || encryptedContent.length > 120000) {
+          return json({ error: "Encrypted message payload is invalid or too large." }, 400);
+        }
+        if (!["text", "image", "video", "audio", "file", "sticker"].includes(contentType)) {
+          return json({ error: "Unsupported message type." }, 400);
+        }
+
+        const messageId = crypto.randomUUID();
+        await env.DB.prepare(
+          `INSERT INTO messages
+           (id, conversation_id, sender_id, client_message_id, encrypted_content, content_type)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(sender_id, client_message_id) DO NOTHING`
+        ).bind(
+          messageId,
+          conversationId,
+          session.userId,
+          clientMessageId,
+          encryptedContent,
+          contentType
+        ).run();
+
+        const saved = await env.DB.prepare(
+          `SELECT id, sender_id AS senderId,
+                  client_message_id AS clientMessageId,
+                  encrypted_content AS encryptedContent,
+                  content_type AS contentType,
+                  created_at AS createdAt
+           FROM messages
+           WHERE sender_id = ? AND client_message_id = ?
+           LIMIT 1`
+        ).bind(session.userId, clientMessageId).first();
+
+        if (!saved) return json({ error: "Message could not be saved." }, 500);
+        if (saved.conversationId && saved.conversationId !== conversationId) {
+          return json({ error: "Message ID conflict." }, 409);
+        }
+
+        return json({ message: saved }, 201);
+      } catch (error) {
+        return json({ error: "Could not save message." }, 500);
+      }
+    }
+
+    // Legacy unauthenticated room relay is disabled until it has authenticated,
+    // membership-checked, encrypted message handling.
+    if (url.pathname === "/ws") {
+      return new Response("WebSocket relay is disabled. Use authenticated message APIs.", {
+        status: 410,
+        headers: corsHeaders
+      });
+    }
+
     // WebSocket connection
     if (url.pathname === "/ws") {
       if (request.headers.get("Upgrade") !== "websocket") {
