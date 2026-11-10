@@ -869,8 +869,8 @@ export default {
         }
         const placeholders = messageIds.map(() => "?").join(",");
         const sql = status === "read"
-          ? \`UPDATE messages SET delivered_at = COALESCE(delivered_at, strftime('%Y-%m-%d %H:%M:%f', 'now')), read_at = COALESCE(read_at, strftime('%Y-%m-%d %H:%M:%f', 'now')) WHERE conversation_id = ? AND sender_id <> ? AND id IN (\${placeholders})\`
-          : \`UPDATE messages SET delivered_at = COALESCE(delivered_at, strftime('%Y-%m-%d %H:%M:%f', 'now')) WHERE conversation_id = ? AND sender_id <> ? AND id IN (\${placeholders})\`;
+          ? "UPDATE messages SET delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP), read_at = COALESCE(read_at, CURRENT_TIMESTAMP) WHERE conversation_id = ? AND sender_id <> ? AND id IN (" + placeholders + ")"
+          : "UPDATE messages SET delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP) WHERE conversation_id = ? AND sender_id <> ? AND id IN (" + placeholders + ")";
         await env.DB.prepare(sql).bind(conversationId, session.userId, ...messageIds).run();
         return json({ success: true, status });
       } catch (error) {
