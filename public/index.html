@@ -909,6 +909,56 @@ async function syncRemoteConversations(){
   // Also retry saved account contacts whose conversation is not yet in the index.
   const indexedContacts=new Set(directTargets.map(item=>item.contact));
   const fallbackTargets=state.contacts.filter(c=>isRemoteUserContact(c)&&!indexedContacts.has(c)).slice(0,12);
+  // Hydrate messages directly from the authenticated inbox response before
+  // relying on the separate conversation-history request. This ensures inbox
+  // discovery is also a real delivery path for recent messages.
+  const inboxReceipts=new Map();
+  let inboxMessagesChanged=false;
+  for(const row of (inboxData.messages||[])){
+   const target=directTargets.find(item=>item.conversationId===String(row.conversationId||''));
+   if(!target)continue;
+   const message=remoteMessageFromRow(row);
+   if(!message)continue;
+   const contact=target.contact;
+   if(!Array.isArray(contact.messages))contact.messages=[];
+   const existingIndex=contact.messages.findIndex(item=>String(item.id)===String(message.id));
+   if(existingIndex<0){
+    contact.messages.push(message);
+    inboxMessagesChanged=true;
+   }else{
+    const existing=contact.messages[existingIndex];
+    const merged={...message,...existing,
+     text:message.type==='text'?message.text:existing.text,
+     deliveredAt:existing.deliveredAt||message.deliveredAt||null,
+     readAt:existing.readAt||message.readAt||null,
+     url:existing.url||message.url};
+    if(existing.text!==merged.text||existing.type!==merged.type||existing.deliveredAt!==merged.deliveredAt||existing.readAt!==merged.readAt){
+     contact.messages[existingIndex]=merged;
+     inboxMessagesChanged=true;
+    }
+   }
+   if(message.from==='them'){
+    if(!inboxReceipts.has(target.conversationId))inboxReceipts.set(target.conversationId,[]);
+    inboxReceipts.get(target.conversationId).push(message.id);
+   }
+  }
+  if(inboxMessagesChanged){
+   for(const item of directTargets)item.contact.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+   save();renderChats();
+   if(current){const visibleContact=state.contacts.find(x=>String(x.id)===String(current));if(visibleContact&&directTargets.some(item=>item.contact===visibleContact))renderMessages(true);}
+  }
+  for(const [conversationId,ids] of inboxReceipts){
+   const uniqueIds=[...new Set(ids)].slice(0,100);
+   if(!uniqueIds.length)continue;
+   try{
+    await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages/receipts',{
+     method:'POST',body:JSON.stringify({status:'delivered',messageIds:uniqueIds})
+    });
+    const target=directTargets.find(item=>item.conversationId===conversationId);
+    if(target){const idSet=new Set(uniqueIds);for(const message of target.contact.messages){if(idSet.has(String(message.id)))message.deliveredAt=message.deliveredAt||new Date().toISOString();}}
+    save();
+   }catch(error){console.warn('Inbox delivery receipt update failed:',error);}
+  }
   const polls=[
    ...directTargets.slice(0,12).map(item=>refreshRemoteMessages(item.contact,true,item.conversationId)),
    ...fallbackTargets.map(contact=>refreshRemoteMessages(contact))
