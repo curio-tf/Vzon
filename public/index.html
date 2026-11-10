@@ -966,6 +966,41 @@ $('resetBtn').onclick=()=>{modal(`<h3>Reset V.ZON prototype?</h3><p>This clears 
 async function saveAccountKeys(identityPrivate,devicePrivate){
   return new Promise((resolve,reject)=>{const req=indexedDB.open('vzon-account-keys',1);req.onupgradeneeded=()=>req.result.createObjectStore('keys');req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction('keys','readwrite'),store=tx.objectStore('keys');store.put(identityPrivate,'identity-private');store.put(devicePrivate,'device-private');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}}});
 }
+
+      async function loadAccountKeys(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open('vzon-account-keys',1);
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result;
+      if(!db.objectStoreNames.contains('keys')){
+        db.close();
+        reject(new Error('Account keys not found.'));
+        return;
+      }
+      const tx=db.transaction('keys','readonly');
+      const store=tx.objectStore('keys');
+      const identityReq=store.get('identity-private');
+      const deviceReq=store.get('device-private');
+      tx.oncomplete=()=>{
+        const keys={
+          identityPrivate:identityReq.result,
+          devicePrivate:deviceReq.result
+        };
+        db.close();
+        if(!keys.devicePrivate){
+          reject(new Error('Device private key not found.'));
+          return;
+        }
+        resolve(keys);
+      };
+      tx.onerror=()=>{
+        db.close();
+        reject(tx.error);
+      };
+    };
+  });
+}
 function setupAccountGate(){
  const gate=$('accountGate');if(!gate)return;
  const hasAccount=!!(state.account&&state.account.registered&&state.profile&&state.profile.id&&state.profile.handle!=='you');
