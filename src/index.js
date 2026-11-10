@@ -918,7 +918,7 @@ export default {
 
         const conversationId = existing
           ? existing.id
-          : await deterministicDirectConversationId(session.userId, peerUserId);
+          : await deterministicDirectConversationId(session.userId, peer.id);
 
         const insertMessage = env.DB.prepare(
           `INSERT INTO messages
