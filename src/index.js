@@ -820,6 +820,8 @@ export default {
                   m.encrypted_content AS encryptedContent,
                   m.content_type AS contentType,
                   m.created_at AS createdAt,
+                  m.delivered_at AS deliveredAt,
+                  m.read_at AS readAt,
                   peer.id AS peerUserId,
                   peer.username AS peerUsername,
                   peer.display_name AS peerDisplayName,
