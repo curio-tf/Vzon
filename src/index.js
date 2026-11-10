@@ -713,6 +713,7 @@ export default {
                SELECT COUNT(*) FROM conversation_members
                WHERE conversation_id = c.id
              ) = 2
+           ORDER BY c.created_at ASC, c.id DESC
            LIMIT 1`
         ).bind(session.userId, peerUserId).first();
 
@@ -952,8 +953,8 @@ export default {
         const messageId = crypto.randomUUID();
         const insertResult = await env.DB.prepare(
           `INSERT INTO messages
-           (id, conversation_id, sender_id, client_message_id, encrypted_content, content_type)
-           VALUES (?, ?, ?, ?, ?, ?)
+           (id, conversation_id, sender_id, client_message_id, encrypted_content, content_type, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'))
            ON CONFLICT(sender_id, client_message_id) DO NOTHING`
         ).bind(
           messageId,
