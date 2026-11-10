@@ -805,6 +805,61 @@ export default {
       }
     }
 
+    // Recipient inbox: discover messages through the authenticated user's
+    // membership rows, independently of the client's conversation list.
+    if (url.pathname === "/api/messages/inbox" && request.method === "GET") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const rawLimit = Number(url.searchParams.get("limit") || 100);
+        const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 100;
+        const result = await env.DB.prepare(
+          `SELECT m.id, m.conversation_id AS conversationId,
+                  m.sender_id AS senderId,
+                  m.client_message_id AS clientMessageId,
+                  m.encrypted_content AS encryptedContent,
+                  m.content_type AS contentType,
+                  m.created_at AS createdAt,
+                  peer.id AS peerUserId,
+                  peer.username AS peerUsername,
+                  peer.display_name AS peerDisplayName,
+                  peer.avatar_data_url AS peerPhoto
+           FROM messages m
+           JOIN conversations c ON c.id = m.conversation_id AND c.type = 'direct'
+           JOIN conversation_members mine
+             ON mine.conversation_id = c.id AND mine.user_id = ?
+           JOIN conversation_members other
+             ON other.conversation_id = c.id AND other.user_id <> ?
+           JOIN users peer ON peer.id = other.user_id
+           WHERE EXISTS (
+             SELECT 1 FROM conversation_members sender_member
+             WHERE sender_member.conversation_id = c.id
+               AND sender_member.user_id = m.sender_id
+           )
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT ?`
+        ).bind(session.userId, session.userId, limit).all();
+        const rows = (result.results || []).reverse();
+        if (rows.length) {
+          const ids = rows.map(row => row.id);
+          const placeholders = ids.map(() => "?").join(",");
+          const receipts = await env.DB.prepare(
+            "SELECT id, delivered_at AS deliveredAt, read_at AS readAt FROM messages WHERE id IN (" + placeholders + ")"
+          ).bind(...ids).all();
+          const receiptById = new Map((receipts.results || []).map(row => [row.id, row]));
+          for (const row of rows) {
+            const receipt = receiptById.get(row.id);
+            row.deliveredAt = receipt?.deliveredAt || null;
+            row.readAt = receipt?.readAt || null;
+          }
+        }
+        return json({ currentUserId: session.userId, messages: rows });
+      } catch (error) {
+        console.error("Inbox retrieval failed:", error);
+        return json({ error: "Could not load the message inbox." }, 500);
+      }
+    }
+
     const mediaUploadRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/media$/i);
     if (mediaUploadRoute && request.method === "POST") {
       try {
