@@ -849,6 +849,36 @@ export default {
     }
 
     const messageRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages$/i);
+    const receiptRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages\/receipts$/i);
+    if (receiptRoute && request.method === "POST") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const conversationId = receiptRoute[1];
+        const membership = await env.DB.prepare(
+          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
+        ).bind(conversationId, session.userId).first();
+        if (!membership) return json({ error: "Conversation not found." }, 404);
+        const body = await request.json();
+        const status = body?.status;
+        const messageIds = Array.isArray(body?.messageIds)
+          ? [...new Set(body.messageIds.filter(id => typeof id === "string" && id.length <= 80))].slice(0, 100)
+          : [];
+        if (!["delivered", "read"].includes(status) || !messageIds.length) {
+          return json({ error: "A valid receipt status and message IDs are required." }, 400);
+        }
+        const placeholders = messageIds.map(() => "?").join(",");
+        const sql = status === "read"
+          ? \`UPDATE messages SET delivered_at = COALESCE(delivered_at, strftime('%Y-%m-%d %H:%M:%f', 'now')), read_at = COALESCE(read_at, strftime('%Y-%m-%d %H:%M:%f', 'now')) WHERE conversation_id = ? AND sender_id <> ? AND id IN (\${placeholders})\`
+          : \`UPDATE messages SET delivered_at = COALESCE(delivered_at, strftime('%Y-%m-%d %H:%M:%f', 'now')) WHERE conversation_id = ? AND sender_id <> ? AND id IN (\${placeholders})\`;
+        await env.DB.prepare(sql).bind(conversationId, session.userId, ...messageIds).run();
+        return json({ success: true, status });
+      } catch (error) {
+        console.error("Message receipt update failed:", error);
+        return json({ error: "Could not update message receipts." }, 500);
+      }
+    }
+
     if (messageRoute && request.method === "GET") {
       try {
         const session = await getAuthenticatedSession(request, env);
@@ -876,7 +906,9 @@ export default {
                                 client_message_id AS clientMessageId,
                                 encrypted_content AS encryptedContent,
                                 content_type AS contentType,
-                                created_at AS createdAt
+                                created_at AS createdAt,
+                                delivered_at AS deliveredAt,
+                                read_at AS readAt
                          FROM messages
                          WHERE conversation_id = ?`;
         if (before && before.length <= 160 && before.includes("|")) {
