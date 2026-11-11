@@ -143,6 +143,20 @@ async function notifyConversationMessage(env, conversationId, senderId, messageI
   }
 }
 
+async function getDirectConversationMembership(env, conversationId, userId) {
+  return env.DB.prepare(
+    `SELECT 1 AS allowed
+     FROM conversations c
+     JOIN conversation_members cm
+       ON cm.conversation_id = c.id AND cm.user_id = ?
+     WHERE c.id = ?
+       AND c.type = 'direct'
+       AND (SELECT COUNT(*) FROM conversation_members member_count
+            WHERE member_count.conversation_id = c.id) = 2
+     LIMIT 1`
+  ).bind(userId, conversationId).first();
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -783,6 +797,9 @@ export default {
              ON self.conversation_id = c.id AND self.user_id = ?
            JOIN conversation_members member ON member.conversation_id = c.id
            JOIN users u ON u.id = member.user_id
+           WHERE (c.type <> 'direct' OR
+                  (SELECT COUNT(*) FROM conversation_members direct_members
+                   WHERE direct_members.conversation_id = c.id) = 2)
            ORDER BY c.created_at DESC, c.id,
                     CASE WHEN u.id = ? THEN 0 ELSE 1 END, u.username
            LIMIT 2000`
@@ -852,6 +869,8 @@ export default {
              WHERE sender_member.conversation_id = c.id
                AND sender_member.user_id = m.sender_id
            )
+             AND (SELECT COUNT(*) FROM conversation_members direct_members
+                  WHERE direct_members.conversation_id = c.id) = 2
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT ?`
         ).bind(session.userId, session.userId, limit).all();
@@ -869,7 +888,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const conversationId = mediaUploadRoute[1];
-        const membership = await env.DB.prepare("SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
         const length = Number(request.headers.get("Content-Length") || 0);
         if (length > 1500000) return json({ error: "Media upload exceeds the 1 MB limit." }, 413);
@@ -1050,8 +1069,12 @@ export default {
           `SELECT m.file_name AS fileName, m.mime_type AS mimeType,
                   m.data_base64 AS dataBase64, m.byte_size AS byteSize
            FROM media_attachments m
+           JOIN conversations c ON c.id = m.conversation_id AND c.type = 'direct'
            JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
-           WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
+           WHERE m.id = ? AND cm.user_id = ?
+             AND (SELECT COUNT(*) FROM conversation_members direct_members
+                  WHERE direct_members.conversation_id = c.id) = 2
+           LIMIT 1`
         ).bind(mediaId, session.userId).first();
 
         let media = await loadAuthorizedMedia();
@@ -1071,6 +1094,7 @@ export default {
             `SELECT msg.conversation_id AS conversationId,
                     msg.encrypted_content AS encryptedContent
              FROM messages msg
+             JOIN conversations c ON c.id = msg.conversation_id AND c.type = 'direct'
              JOIN conversation_members requester
                ON requester.conversation_id = msg.conversation_id
               AND requester.user_id = ?
@@ -1078,6 +1102,8 @@ export default {
                ON sender.conversation_id = msg.conversation_id
               AND sender.user_id = msg.sender_id
              WHERE msg.sender_id = ?
+               AND (SELECT COUNT(*) FROM conversation_members direct_members
+                    WHERE direct_members.conversation_id = c.id) = 2
                AND (msg.encrypted_content LIKE 'vzon-plain-v1:%'
                     OR msg.encrypted_content LIKE 'vzon-media-v1:%')
              ORDER BY msg.created_at DESC
@@ -1136,9 +1162,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const conversationId = receiptRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
         const body = await request.json();
         const status = body?.status;
@@ -1182,9 +1206,7 @@ export default {
         if (!session) return json({ error: "Authentication required." }, 401);
 
         const conversationId = messageRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
 
         const rawLimit = Number(url.searchParams.get("limit") || 50);
@@ -1264,9 +1286,7 @@ export default {
         if (!session) return json({ error: "Authentication required." }, 401);
 
         const conversationId = messageRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
 
         const declaredLength = Number(request.headers.get("Content-Length") || 0);
@@ -1348,9 +1368,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const conversationId = typingTicketRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
         const roomId = env.CHAT_ROOMS.idFromName(conversationId);
         const room = env.CHAT_ROOMS.get(roomId);
