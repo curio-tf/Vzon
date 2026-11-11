@@ -1,6 +1,6 @@
 
 import { DurableObject } from "cloudflare:workers";
-import { decodeMediaReference } from "./media-reference.js";
+import { decodeMediaReference } from "./media-reference.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
