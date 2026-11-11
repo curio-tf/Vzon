@@ -1237,7 +1237,7 @@ export default {
         if (encryptedContent.length < 16 || encryptedContent.length > 120000) {
           return json({ error: "Encrypted message payload is invalid or too large." }, 400);
         }
-        if (!["text", "image", "video", "audio", "file", "sticker"].includes(contentType)) {
+        if (!["text", "image", "video", "audio", "file", "sticker", "reaction"].includes(contentType)) {
           return json({ error: "Unsupported message type." }, 400);
         }
 
