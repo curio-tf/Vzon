@@ -1060,8 +1060,8 @@ export default {
           // to one direct-conversation ID, then retried the message under a
           // newly resolved ID. Access is granted only when this exact media ID
           // is referenced by a message from its owner in a conversation the
-          // requester belongs to. The attachment is then rebound to that
-          // verified conversation so later downloads use the normal check.
+          // requester belongs to. This read-only compatibility path avoids
+          // broadening access to the owner's other attachments.
           const attachment = await env.DB.prepare(
             "SELECT owner_id AS ownerId FROM media_attachments WHERE id = ? LIMIT 1"
           ).bind(mediaId).first();
@@ -1094,10 +1094,12 @@ export default {
           }
           if (!verifiedConversationId) return json({ error: "Media not found." }, 404);
 
-          await env.DB.prepare(
-            "UPDATE media_attachments SET conversation_id = ? WHERE id = ? AND owner_id = ?"
-          ).bind(verifiedConversationId, mediaId, attachment.ownerId).run();
-          media = await loadAuthorizedMedia();
+          media = await env.DB.prepare(
+            `SELECT file_name AS fileName, mime_type AS mimeType,
+                    data_base64 AS dataBase64, byte_size AS byteSize
+             FROM media_attachments
+             WHERE id = ? AND owner_id = ? LIMIT 1`
+          ).bind(mediaId, attachment.ownerId).first();
         }
         if (!media) return json({ error: "Media not found." }, 404);
 
