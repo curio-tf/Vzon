@@ -1,5 +1,6 @@
 
 import { DurableObject } from "cloudflare:workers";
+import { decodeMediaReference } from "./media-reference.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -140,6 +141,37 @@ async function notifyConversationMessage(env, conversationId, senderId, messageI
   } catch (error) {
     console.warn("Live message notification unavailable; inbox sync will recover it.", error);
   }
+}
+
+async function getDirectConversationMembership(env, conversationId, userId) {
+  return env.DB.prepare(
+    `SELECT 1 AS allowed
+     FROM conversations c
+     JOIN conversation_members cm
+       ON cm.conversation_id = c.id AND cm.user_id = ?
+     WHERE c.id = ?
+       AND c.type = 'direct'
+       AND (SELECT COUNT(*) FROM conversation_members member_count
+            WHERE member_count.conversation_id = c.id) = 2
+     LIMIT 1`
+  ).bind(userId, conversationId).first();
+}
+
+function parseMessageCursor(value, allowTimestampOnly = false) {
+  if (!value) return null;
+  if (typeof value !== "string" || value.length > 160) return undefined;
+  const splitAt = value.indexOf("|");
+  if (splitAt < 0) {
+    return allowTimestampOnly && value.length <= 40
+      ? { createdAt: value, id: null }
+      : undefined;
+  }
+  const createdAt = value.slice(0, splitAt);
+  const id = value.slice(splitAt + 1);
+  if (!createdAt || createdAt.length > 60 || !id || id.length > 80 || id.includes("|")) {
+    return undefined;
+  }
+  return { createdAt, id };
 }
 
 export default {
@@ -782,6 +814,9 @@ export default {
              ON self.conversation_id = c.id AND self.user_id = ?
            JOIN conversation_members member ON member.conversation_id = c.id
            JOIN users u ON u.id = member.user_id
+           WHERE (c.type <> 'direct' OR
+                  (SELECT COUNT(*) FROM conversation_members direct_members
+                   WHERE direct_members.conversation_id = c.id) = 2)
            ORDER BY c.created_at DESC, c.id,
                     CASE WHEN u.id = ? THEN 0 ELSE 1 END, u.username
            LIMIT 2000`
@@ -826,8 +861,10 @@ export default {
         if (!session) return json({ error: "Authentication required." }, 401);
         const rawLimit = Number(url.searchParams.get("limit") || 100);
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 100;
-        const result = await env.DB.prepare(
-          `SELECT m.id, m.conversation_id AS conversationId,
+        const after = parseMessageCursor(url.searchParams.get("after"), false);
+        if (after === undefined) return json({ error: "Invalid inbox cursor." }, 400);
+
+        const columns = `SELECT m.id, m.conversation_id AS conversationId,
                   m.sender_id AS senderId,
                   m.client_message_id AS clientMessageId,
                   m.encrypted_content AS encryptedContent,
@@ -851,11 +888,33 @@ export default {
              WHERE sender_member.conversation_id = c.id
                AND sender_member.user_id = m.sender_id
            )
-           ORDER BY m.created_at DESC, m.id DESC
-           LIMIT ?`
-        ).bind(session.userId, session.userId, limit).all();
-        const rows = result.results || [];
-        return json({ currentUserId: session.userId, messages: rows });
+             AND (SELECT COUNT(*) FROM conversation_members direct_members
+                  WHERE direct_members.conversation_id = c.id) = 2`;
+        let result;
+        let rows;
+        if (after) {
+          result = await env.DB.prepare(
+            columns + ` AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
+                        ORDER BY m.created_at ASC, m.id ASC LIMIT ?`
+          ).bind(session.userId, session.userId, after.createdAt, after.createdAt, after.id, limit).all();
+          rows = result.results || [];
+        } else {
+          result = await env.DB.prepare(
+            columns + ` ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
+          ).bind(session.userId, session.userId, limit).all();
+          rows = (result.results || []).reverse();
+        }
+        const oldest = rows[0];
+        const newest = rows[rows.length - 1];
+        const cursorFor = row => row ? String(row.createdAt) + "|" + String(row.id) : null;
+        return json({
+          currentUserId: session.userId,
+          messages: rows,
+          latestCursor: cursorFor(newest),
+          nextCursor: after ? null : cursorFor(oldest),
+          hasMoreAfter: !!after && rows.length === limit,
+          hasMoreBefore: !after && rows.length === limit
+        });
       } catch (error) {
         console.error("Inbox retrieval failed:", error);
         return json({ error: "Could not load the message inbox." }, 500);
@@ -868,7 +927,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const conversationId = mediaUploadRoute[1];
-        const membership = await env.DB.prepare("SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
         const length = Number(request.headers.get("Content-Length") || 0);
         if (length > 1500000) return json({ error: "Media upload exceeds the 1 MB limit." }, 413);
@@ -1044,17 +1103,79 @@ export default {
       try {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
-        const media = await env.DB.prepare(
-          `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
-           FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
-           WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
-        ).bind(mediaDownloadRoute[1], session.userId).first();
+        const mediaId = mediaDownloadRoute[1];
+        const loadAuthorizedMedia = () => env.DB.prepare(
+          `SELECT m.file_name AS fileName, m.mime_type AS mimeType,
+                  m.data_base64 AS dataBase64, m.byte_size AS byteSize
+           FROM media_attachments m
+           JOIN conversations c ON c.id = m.conversation_id AND c.type = 'direct'
+           JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
+           WHERE m.id = ? AND cm.user_id = ?
+             AND (SELECT COUNT(*) FROM conversation_members direct_members
+                  WHERE direct_members.conversation_id = c.id) = 2
+           LIMIT 1`
+        ).bind(mediaId, session.userId).first();
+
+        let media = await loadAuthorizedMedia();
+        if (!media) {
+          // Compatibility repair for older sends that uploaded an attachment
+          // to one direct-conversation ID, then retried the message under a
+          // newly resolved ID. Access is granted only when this exact media ID
+          // is referenced by a message from its owner in a conversation the
+          // requester belongs to. This read-only compatibility path avoids
+          // broadening access to the owner's other attachments.
+          const attachment = await env.DB.prepare(
+            "SELECT owner_id AS ownerId FROM media_attachments WHERE id = ? LIMIT 1"
+          ).bind(mediaId).first();
+          if (!attachment?.ownerId) return json({ error: "Media not found." }, 404);
+
+          const references = await env.DB.prepare(
+            `SELECT msg.conversation_id AS conversationId,
+                    msg.encrypted_content AS encryptedContent
+             FROM messages msg
+             JOIN conversations c ON c.id = msg.conversation_id AND c.type = 'direct'
+             JOIN conversation_members requester
+               ON requester.conversation_id = msg.conversation_id
+              AND requester.user_id = ?
+             JOIN conversation_members sender
+               ON sender.conversation_id = msg.conversation_id
+              AND sender.user_id = msg.sender_id
+             WHERE msg.sender_id = ?
+               AND (SELECT COUNT(*) FROM conversation_members direct_members
+                    WHERE direct_members.conversation_id = c.id) = 2
+               AND (msg.encrypted_content LIKE 'vzon-plain-v1:%'
+                    OR msg.encrypted_content LIKE 'vzon-media-v1:%')
+             ORDER BY msg.created_at DESC
+             LIMIT 2000`
+          ).bind(session.userId, attachment.ownerId).all();
+
+          let verifiedConversationId = null;
+          for (const row of references.results || []) {
+            const reference = decodeMediaReference(row.encryptedContent);
+            if (reference?.mediaId === mediaId) {
+              verifiedConversationId = row.conversationId;
+              break;
+            }
+          }
+          if (!verifiedConversationId) return json({ error: "Media not found." }, 404);
+
+          media = await env.DB.prepare(
+            `SELECT file_name AS fileName, mime_type AS mimeType,
+                    data_base64 AS dataBase64, byte_size AS byteSize
+             FROM media_attachments
+             WHERE id = ? AND owner_id = ? LIMIT 1`
+          ).bind(mediaId, attachment.ownerId).first();
+        }
         if (!media) return json({ error: "Media not found." }, 404);
+
         const encoded = String(media.dataBase64 || "");
         if (!encoded || encoded.length > 1400000) return json({ error: "Stored media is empty or invalid." }, 500);
         const binary = atob(encoded);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        if (bytes.byteLength !== Number(media.byteSize)) {
+          return json({ error: "Stored media size does not match its metadata." }, 500);
+        }
         const safeName = String(media.fileName || "attachment").replace(/[\r\n"\\]/g, "_").slice(0, 160);
         return new Response(bytes, {
           status: 200,
@@ -1080,9 +1201,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const conversationId = receiptRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
         const body = await request.json();
         const status = body?.status;
@@ -1126,23 +1245,17 @@ export default {
         if (!session) return json({ error: "Authentication required." }, 401);
 
         const conversationId = messageRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
 
         const rawLimit = Number(url.searchParams.get("limit") || 50);
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
-        const before = url.searchParams.get("before");
-        if (before && (
-          before.length > 160 ||
-          (before.includes("|")
-            ? (!before.slice(0, before.indexOf("|")) || !before.slice(before.indexOf("|") + 1) || before.slice(before.indexOf("|") + 1).length > 80)
-            : before.length > 40)
-        )) {
+        const before = parseMessageCursor(url.searchParams.get("before"), true);
+        const after = parseMessageCursor(url.searchParams.get("after"), false);
+        if (before === undefined || after === undefined || (before && after)) {
           return json({ error: "Invalid message cursor." }, 400);
         }
-        let result;
+
         const columns = `SELECT id, sender_id AS senderId,
                                 client_message_id AS clientMessageId,
                                 encrypted_content AS encryptedContent,
@@ -1150,30 +1263,34 @@ export default {
                                 created_at AS createdAt
                          FROM messages
                          WHERE conversation_id = ?`;
-        if (before && before.length <= 160 && before.includes("|")) {
-          const splitAt = before.indexOf("|");
-          const beforeTime = before.slice(0, splitAt);
-          const beforeId = before.slice(splitAt + 1);
-          if (!beforeTime || !beforeId || beforeId.length > 80) {
-            return json({ error: "Invalid message cursor." }, 400);
-          }
+        let result;
+        let rows;
+        if (after) {
+          result = await env.DB.prepare(
+            columns + ` AND (created_at > ? OR (created_at = ? AND id > ?))
+                        ORDER BY created_at ASC, id ASC LIMIT ?`
+          ).bind(conversationId, after.createdAt, after.createdAt, after.id, limit).all();
+          rows = result.results || [];
+        } else if (before?.id) {
           result = await env.DB.prepare(
             columns + ` AND (created_at < ? OR (created_at = ? AND id < ?))
                         ORDER BY created_at DESC, id DESC LIMIT ?`
-          ).bind(conversationId, beforeTime, beforeTime, beforeId, limit).all();
-        } else if (before && before.length <= 40) {
+          ).bind(conversationId, before.createdAt, before.createdAt, before.id, limit).all();
+          rows = (result.results || []).reverse();
+        } else if (before) {
           // Backward compatibility for timestamp-only cursors.
           result = await env.DB.prepare(
             columns + ` AND created_at < ?
                         ORDER BY created_at DESC, id DESC LIMIT ?`
-          ).bind(conversationId, before, limit).all();
+          ).bind(conversationId, before.createdAt, limit).all();
+          rows = (result.results || []).reverse();
         } else {
           result = await env.DB.prepare(
             columns + ` ORDER BY created_at DESC, id DESC LIMIT ?`
           ).bind(conversationId, limit).all();
+          rows = (result.results || []).reverse();
         }
 
-        const rows = (result.results || []).reverse();
         if (rows.length) {
           try {
             const ids = rows.map(row => row.id);
@@ -1190,13 +1307,19 @@ export default {
               }
             }
           } catch (error) {
-            // Keep message delivery working while the receipt migration is being applied.
             console.warn("Message receipt columns are not available yet.");
           }
         }
         const oldest = rows[0];
-        const nextCursor = oldest ? oldest.createdAt + "|" + oldest.id : null;
-        return json({ messages: rows, nextCursor });
+        const newest = rows[rows.length - 1];
+        const cursorFor = row => row ? String(row.createdAt) + "|" + String(row.id) : null;
+        return json({
+          messages: rows,
+          nextCursor: after ? null : cursorFor(oldest),
+          latestCursor: cursorFor(newest),
+          hasMoreBefore: !after && rows.length === limit,
+          hasMoreAfter: !!after && rows.length === limit
+        });
       } catch (error) {
         return json({ error: "Could not load messages." }, 500);
       }
@@ -1208,9 +1331,7 @@ export default {
         if (!session) return json({ error: "Authentication required." }, 401);
 
         const conversationId = messageRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
 
         const declaredLength = Number(request.headers.get("Content-Length") || 0);
@@ -1292,9 +1413,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const conversationId = typingTicketRoute[1];
-        const membership = await env.DB.prepare(
-          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
-        ).bind(conversationId, session.userId).first();
+        const membership = await getDirectConversationMembership(env, conversationId, session.userId);
         if (!membership) return json({ error: "Conversation not found." }, 404);
         const roomId = env.CHAT_ROOMS.idFromName(conversationId);
         const room = env.CHAT_ROOMS.get(roomId);

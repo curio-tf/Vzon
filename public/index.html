@@ -557,7 +557,35 @@ img, video, canvas, svg { max-width: 100%; }
 /* Avoid transition interpolation during palette token swaps; interaction-specific motion remains animated. */
 html.theme-switching *,html.theme-switching *:before,html.theme-switching *:after{transition:none!important}
 
- .chat-sync-note{padding:5px 12px;text-align:center;font-size:10px;color:var(--muted);background:var(--surface)}\n</style><style>.call-row-actions{display:flex;gap:4px;align-items:center}.call-row-actions button{width:34px;height:34px;border-radius:10px;background:var(--surface2);display:grid;place-items:center}.call-row-actions svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.call-contact-results{max-height:55vh;overflow:auto}.call-contact-results .row{padding:9px 3px}.modalback.opening .modal{transform:translateY(16px) scale(.97);opacity:0}.modalback.show .modal{animation:modalEntrance .26s cubic-bezier(.18,1.2,.35,1)}@keyframes modalEntrance{from{transform:translateY(16px) scale(.97);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}.chat-action-menu.show{animation:popoverSpring .22s cubic-bezier(.16,1.3,.3,1)}.message-popover.show{animation:popoverSpring .24s cubic-bezier(.16,1.3,.3,1)}.message-popover .action-float{width:max-content;min-width:150px;max-width:220px}.message-popover .reaction-float{width:max-content;max-width:calc(100vw - 24px)}.message-search-result{border-bottom:1px solid var(--line);border-radius:10px}.message-search-result .rowmain small{white-space:normal;overflow-wrap:anywhere}</style>
+ .chat-sync-note{padding:5px 12px;text-align:center;font-size:10px;color:var(--muted);background:var(--surface)}\n
+/* Message rendering: keep stable geometry and preserve existing media elements. */
+#chatScreen .messages{overflow-anchor:auto!important;scroll-behavior:auto!important}
+#messages .media-placeholder{width:min(230px,100%);min-height:54px;display:flex;align-items:center;justify-content:center;gap:9px;padding:10px;border-radius:12px;background:var(--surface2);color:var(--muted)}
+#messages .photo-unavailable{aspect-ratio:4/3}
+#messages .video-unavailable{aspect-ratio:16/9}
+#messages .photo-open{display:block;width:min(230px,100%);aspect-ratio:4/3;overflow:hidden;border:0;padding:0;border-radius:10px;background:var(--surface2)}
+#messages .photo-open img{display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+#messages .chat-video{display:block;width:min(230px,100%);aspect-ratio:16/9;max-width:none;max-height:none;object-fit:contain;background:#000;border-radius:10px}
+#messages .voice-loading,#messages .voice-player{min-height:64px;max-width:min(330px,100%);display:flex;align-items:center;gap:10px;padding:7px 9px}
+#messages .voice-loading{flex-wrap:wrap;justify-content:flex-start}
+#messages .voice-loading .photo-retry{min-height:36px;padding:7px 10px;border-radius:10px;background:var(--surface2);color:var(--text)}
+#messages .voice-pending-duration{font-variant-numeric:tabular-nums;color:var(--text);font-weight:650}
+#messages .voice-size{display:block;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+#messages .voice-track{flex:1;min-width:110px;display:flex;flex-direction:column;gap:3px}
+#messages .voice-track [data-progress]{width:100%;min-width:90px;margin:2px 0;accent-color:var(--accent);touch-action:pan-x}
+#messages .voice-times{display:flex;justify-content:space-between;gap:12px;font-size:10px;font-variant-numeric:tabular-nums}
+#messages .voice-player [data-play],#messages .voice-player [data-speed]{flex:0 0 42px;width:42px;height:42px;min-width:42px;border:1px solid var(--line);border-radius:50%;background:var(--surface2);color:var(--text);display:grid;place-items:center;font-size:14px;font-weight:700}
+#messages .voice-player [data-play]{background:var(--accent);color:var(--accentText);border-color:transparent}
+#messages .voice-status{min-height:0;font-size:10px;color:var(--muted)}
+#messages .voice-error{display:block;color:var(--danger);font-size:10px}
+#messages .attachment-link{display:flex;align-items:center;gap:8px;min-height:42px;overflow-wrap:anywhere;color:inherit;text-decoration:none}
+
+
+#messages .message-send-status{border:0;background:transparent;color:var(--muted);font-size:10px;padding:0 0 0 5px;min-height:18px;line-height:1.2;text-decoration:underline;text-underline-offset:2px}
+#messages .message-send-status:disabled{text-decoration:none;opacity:.8}
+#messages .attachment-link{min-height:54px}
+
+</style><style>.call-row-actions{display:flex;gap:4px;align-items:center}.call-row-actions button{width:34px;height:34px;border-radius:10px;background:var(--surface2);display:grid;place-items:center}.call-row-actions svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.call-contact-results{max-height:55vh;overflow:auto}.call-contact-results .row{padding:9px 3px}.modalback.opening .modal{transform:translateY(16px) scale(.97);opacity:0}.modalback.show .modal{animation:modalEntrance .26s cubic-bezier(.18,1.2,.35,1)}@keyframes modalEntrance{from{transform:translateY(16px) scale(.97);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}.chat-action-menu.show{animation:popoverSpring .22s cubic-bezier(.16,1.3,.3,1)}.message-popover.show{animation:popoverSpring .24s cubic-bezier(.16,1.3,.3,1)}.message-popover .action-float{width:max-content;min-width:150px;max-width:220px}.message-popover .reaction-float{width:max-content;max-width:calc(100vw - 24px)}.message-search-result{border-bottom:1px solid var(--line);border-radius:10px}.message-search-result .rowmain small{white-space:normal;overflow-wrap:anywhere}</style>
 
 
 <style id="vzon-final-refinement">
@@ -627,8 +655,8 @@ html.theme-switching *,html.theme-switching *:before,html.theme-switching *:afte
 <body><div class="app" id="app">
 <section class="screen active" id="chatsScreen"><header class="topbar"><h1>V.ZON</h1><span class="spacer"></span><button class="secondary" id="archiveViewBtn" style="padding:8px 11px;font-size:12px">Archived</button></header><label class="search"><input id="searchChats" placeholder="Search conversations" autocomplete="off" aria-label="Search conversations"><button class="search-clear" id="clearChatSearch" type="button" aria-label="Clear search" title="Clear search" hidden>×</button></label><div class="scroll" id="chatList"></div></section>
 <section class="screen" id="peopleScreen"><header class="topbar"><h1>People</h1><span class="spacer"></span><button class="icon" id="createGroupBtn" aria-label="Create group">▦</button><button class="icon" id="qrPeopleBtn" aria-label="Share or scan QR code">▦</button><button class="icon" id="addPersonBtn" aria-label="Add person">＋</button></header><label class="search"><input id="searchPeople" placeholder="Find by name or username" aria-label="Find by name or username"></label><div class="scroll" id="peopleList"></div></section>
-<section class="screen" id="callsScreen"><header class="topbar"><h1>Calls</h1><span class="spacer"></span><button class="icon" id="newCallBtn" aria-label="Start a call" title="Start a call">＋</button></header><div class="page-scroll"><p class="page-sub">Recent voice and video call activity.</p><div id="callHistory"></div></div></section>
-<section class="screen" id="settingsScreen"><header class="topbar"><h1>Settings</h1></header><div class="page-scroll"><h2 class="page-title">Your account</h2><p class="page-sub">Personal details and app preferences.</p><div class="card" id="settingsProfile"></div><div class="card"><div class="setting"><div><strong>Color theme</strong><small>Choose the app palette independently of light or dark mode</small></div></div><div class="palette-grid" id="paletteGrid"><button class="palette-option" data-palette="rose"><span class="palette-preview rose-preview"><i></i><i></i><i></i></span><strong>Rose / Blush</strong></button><button class="palette-option" data-palette="olive"><span class="palette-preview olive-preview"><i></i><i></i><i></i></span><strong>Olive</strong></button><button class="palette-option" data-palette="mono"><span class="palette-preview mono-preview"><i></i><i></i><i></i></span><strong>Monochrome</strong></button></div><div class="setting" style="margin-top:12px"><div><strong>Appearance</strong><small>Applies to whichever color theme you choose</small></div><div class="appearance-control" id="appearanceControl"><button data-appearance="light">Light</button><button data-appearance="dark">Dark</button><button data-appearance="system">System</button></div></div></div><div class="setting"><div><strong>Privacy lock</strong><small>Local demo PIN, not encryption</small></div><button class="secondary" id="pinBtn">Set PIN</button></div><div class="setting"><div><strong>Recovery phrase</strong><small>Demo-only recovery display</small></div><button class="secondary" id="recoveryBtn">View</button></div><div class="setting"><div><strong>Invite link & QR</strong><small>Preview your local invite card</small></div><button class="secondary" id="inviteBtn">Show</button></div><h2 class="page-title" style="margin-top:22px">Chat preferences</h2><p class="page-sub">Fine-tune how conversations appear on this device.</p><div class="card"><div class="setting"><div><strong>Message previews</strong><small>Show the latest message in your chat list</small></div><input type="checkbox" id="prefPreviews" class="pref-toggle"></div><div class="setting"><div><strong>Chat timestamps</strong><small>Show the latest message time</small></div><input type="checkbox" id="prefTimestamps" class="pref-toggle"></div><div class="setting"><div><strong>Typing indicators</strong><small>Show when a contact is typing (backend required across devices)</small></div><input type="checkbox" id="prefTyping" class="pref-toggle"></div><div class="setting"><div><strong>Reduce motion</strong><small>Use fewer interface animations</small></div><input type="checkbox" id="prefMotion" class="pref-toggle"></div></div><div class="card"><div class="setting"><div><strong>Export local data</strong><small>Download a JSON backup of this prototype</small></div><button class="secondary" id="exportBtn">Export</button></div><div class="setting"><div><strong>Reset prototype</strong><small>Clear locally stored demo data</small></div><button class="secondary danger" id="resetBtn">Reset</button></div></div><p class="small muted">Prototype only. It has no real accounts, server delivery, end-to-end encryption or live calls. Do not use real secrets.</p></div></section>
+<section class="screen" id="callsScreen"><header class="topbar"><h1>Calls</h1><span class="spacer"></span><button class="icon" id="newCallBtn" aria-label="Calls unavailable" title="Voice and video calls are not connected yet">＋</button></header><div class="page-scroll"><p class="page-sub">Voice and video calls are not connected yet. V.ZON will not create simulated call records.</p><div id="callHistory"></div></div></section>
+<section class="screen" id="settingsScreen"><header class="topbar"><h1>Settings</h1></header><div class="page-scroll"><h2 class="page-title">Your account</h2><p class="page-sub">Personal details and app preferences.</p><div class="card" id="settingsProfile"></div><div class="card"><div class="setting"><div><strong>Color theme</strong><small>Choose the app palette independently of light or dark mode</small></div></div><div class="palette-grid" id="paletteGrid"><button class="palette-option" data-palette="rose"><span class="palette-preview rose-preview"><i></i><i></i><i></i></span><strong>Rose / Blush</strong></button><button class="palette-option" data-palette="olive"><span class="palette-preview olive-preview"><i></i><i></i><i></i></span><strong>Olive</strong></button><button class="palette-option" data-palette="mono"><span class="palette-preview mono-preview"><i></i><i></i><i></i></span><strong>Monochrome</strong></button></div><div class="setting" style="margin-top:12px"><div><strong>Appearance</strong><small>Applies to whichever color theme you choose</small></div><div class="appearance-control" id="appearanceControl"><button data-appearance="light">Light</button><button data-appearance="dark">Dark</button><button data-appearance="system">System</button></div></div></div><div class="setting"><div><strong>Invite link & QR</strong><small>Preview your local invite card</small></div><button class="secondary" id="inviteBtn">Show</button></div><h2 class="page-title" style="margin-top:22px">Chat preferences</h2><p class="page-sub">Fine-tune how conversations appear on this device.</p><div class="card"><div class="setting"><div><strong>Message previews</strong><small>Show the latest message in your chat list</small></div><input type="checkbox" id="prefPreviews" class="pref-toggle"></div><div class="setting"><div><strong>Chat timestamps</strong><small>Show the latest message time</small></div><input type="checkbox" id="prefTimestamps" class="pref-toggle"></div><div class="setting"><div><strong>Typing indicators</strong><small>Show when a contact is typing (backend required across devices)</small></div><input type="checkbox" id="prefTyping" class="pref-toggle"></div><div class="setting"><div><strong>Reduce motion</strong><small>Use fewer interface animations</small></div><input type="checkbox" id="prefMotion" class="pref-toggle"></div></div><div class="card"><div class="setting"><div><strong>Export local data</strong><small>Download a JSON backup of this device’s local V.ZON data</small></div><button class="secondary" id="exportBtn">Export</button></div><div class="setting"><div><strong>Reset this device</strong><small>Clear V.ZON data stored on this device</small></div><button class="secondary danger" id="resetBtn">Reset</button></div></div><p class="small muted">V.ZON uses authenticated accounts and server-synced messaging. Messages and attachments are not end-to-end encrypted yet. Voice and video calling are not connected.</p></div></section>
 <nav class="bottomnav" aria-label="Main navigation"><button class="navbtn active" data-tab="chats"><span>Chats</span></button><button class="navbtn" data-tab="people"><span>People</span></button><button class="navbtn" data-tab="calls">⌕<span>Calls</span></button><button class="navbtn" data-tab="settings"><span>Settings</span></button></nav>
 <section class="desktop-empty-state" id="desktopEmptyState" aria-live="polite">
   <div class="desktop-empty-inner"><div class="desktop-empty-mark">V</div><h2>No chat opened</h2><p>Select a conversation from your chats to view it here.</p></div>
@@ -636,7 +664,7 @@ html.theme-switching *,html.theme-switching *:before,html.theme-switching *:afte
 <section class="chat-screen" id="chatScreen"><header class="chathead"><button class="icon" id="backChats" aria-label="Back">‹</button><div class="avatar sm" id="chatAvatar">A</div><button class="identity" id="openContactProfile"><strong id="chatName">Contact</strong><small id="chatHandle">@username</small><small id="typingIndicator" hidden aria-hidden="true"></small></button><div class="chat-actions"><button class="icon" id="voiceCallBtn" aria-label="Voice call"></button><button class="icon" id="videoCallBtn" aria-label="Video call">▣</button><button class="icon" id="chatMoreBtn" aria-label="More">···</button></div></header><div class="messages" id="messages"></div><div class="chat-sync-note" id="chatSyncNote">Messages sync through V.ZON servers · not end-to-end encrypted yet</div><div class="record-status" id="recordStatus"><span id="recordHint">● Recording</span><span class="record-controls"><button type="button" id="recordCancel" aria-label="Delete recording">✕</button><button type="button" id="recordPause" aria-label="Pause recording">Ⅱ</button></span></div><div class="reply-preview" id="replyPreview" hidden><div class="reply-preview-copy"><strong>Replying to message</strong><span id="replyPreviewText"></span></div><button type="button" id="cancelReply" aria-label="Cancel reply">×</button></div><div class="composer"><button class="icon" id="attachBtn" aria-label="Attach file" title="Attach file">＋</button><div class="composer-field"><button class="composer-sticker" id="stickerBtn" aria-label="Stickers" title="Stickers">☺</button><textarea id="messageInput" rows="1" placeholder="Message…" aria-label="Message"></textarea></div><button type="button" class="send" id="sendBtn" aria-label="Record voice message" title="Record voice message"></button><input id="fileInput" type="file" accept="*/*" hidden></div></section>
 <div class="modalback" id="modalBack"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
 <div class="media-viewer" id="mediaViewer" role="dialog" aria-modal="true" aria-label="Media viewer"><button class="media-viewer-close" id="mediaViewerClose" aria-label="Close media">×</button><div class="media-viewer-tools"><button type="button" id="mediaZoomOut" aria-label="Zoom out">−</button><button type="button" id="mediaZoomReset" aria-label="Reset zoom">1:1</button><button type="button" id="mediaZoomIn" aria-label="Zoom in">＋</button></div><img id="mediaViewerImage" alt="Full-size photo"><video id="mediaViewerVideo" controls playsinline hidden></video></div>
-<div class="call-screen" id="callScreen"><div class="call-mini-bar" id="callMiniBar"><span>V.ZON call</span><button type="button" id="callMiniToggle" aria-label="Minimize call">−</button></div><div class="avatar call-avatar" id="callAvatar">A</div><h2 id="callName">Contact</h2><p class="muted" id="callStatus">Call · simulated</p><div class="call-controls"><button id="muteBtn" aria-label="Mute">♩</button><button id="speakerBtn" aria-label="Speaker">◖</button><button class="hang" id="hangupBtn" aria-label="End call"></button></div><p class="call-note">Demo call interface · no connection is made</p></div>
+<div class="call-screen" id="callScreen"><div class="call-mini-bar" id="callMiniBar"><span>V.ZON call</span><button type="button" id="callMiniToggle" aria-label="Minimize call">−</button></div><div class="avatar call-avatar" id="callAvatar">A</div><h2 id="callName">Contact</h2><p class="muted" id="callStatus">Calls are not connected</p><div class="call-controls"><button id="muteBtn" aria-label="Mute">♩</button><button id="speakerBtn" aria-label="Speaker">◖</button><button class="hang" id="hangupBtn" aria-label="End call"></button></div><p class="call-note">Calling is not available yet. No call is placed.</p></div>
 </div>
 
 <div id="accountGate" class="account-gate" hidden>
@@ -670,8 +698,16 @@ const rand=()=>{try{return crypto.getRandomValues(new Uint32Array(2)).join('').s
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const initials=n=>String(n||'?').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
 const time=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-const defaultState=()=>({profile:{name:'You',handle:'you',id:'vz_'+rand(),about:'Available on V.ZON',photo:'',status:'online'},theme:'dark',colorPalette:'rose',appearance:'dark',pin:'',pinnedChatId:null,settings:{showPreviews:true,showTimestamps:true,showTyping:true,reduceMotion:false},recovery:'amber river orbit velvet maple silent ember north crystal meadow lunar harbor',contacts:[{id:'c_'+rand(),name:'Alex Morgan',handle:'alexm',about:'Here for the good conversations.',photo:'',status:'online',messages:[{id:rand(),from:'them',type:'text',text:'Hey! Welcome to V.ZON.',time:Date.now()-3600000} ]},{id:'c_'+rand(),name:'Sam Rivera',handle:'samrivera',about:'Usually around in the evenings.',photo:'',status:'last seen recently',messages:[{id:rand(),from:'them',type:'text',text:'Let me know when you’re free.',time:Date.now()-7200000}]}],groups:[],calls:[],customStickers:[]});
-function load(){try{let x=JSON.parse(localStorage.getItem(KEY));if(!x||!x.profile||!Array.isArray(x.contacts))return defaultState();return {...defaultState(),...x,colorPalette:x.colorPalette||((x.theme||'dark').startsWith('olive')?'olive':(x.theme||'').startsWith('mono')?'mono':'rose'),appearance:x.appearance||((x.theme||'dark').endsWith('light')||x.theme==='light'?'light':(x.theme||'dark')==='system'?'system':'dark'),profile:{...defaultState().profile,...x.profile},contacts:x.contacts.map(c=>({...c,about:c.about||'',photo:c.photo||'',status:c.status||'offline',messages:Array.isArray(c.messages)?c.messages:[]})),groups:Array.isArray(x.groups)?x.groups:[],calls:Array.isArray(x.calls)?x.calls:[],customStickers:Array.isArray(x.customStickers)?x.customStickers:[],pinnedChatId:x.pinnedChatId||null,settings:{...defaultState().settings,...(x.settings||{})}}}catch{return defaultState()}}
+function isUntouchedSampleContact(c){
+ const samples={
+  alexm:{name:'Alex Morgan',text:'Hey! Welcome to V.ZON.'},
+  samrivera:{name:'Sam Rivera',text:'Let me know when you’re free.'}
+ };
+ const sample=samples[String(c?.handle||'').toLowerCase()];
+ return !!sample&&String(c.id||'').startsWith('c_')&&c.name===sample.name&&Array.isArray(c.messages)&&c.messages.length===1&&c.messages[0]?.from==='them'&&c.messages[0]?.type==='text'&&c.messages[0]?.text===sample.text;
+}
+const defaultState=()=>({profile:{name:'You',handle:'you',id:'vz_'+rand(),about:'Available on V.ZON',photo:'',status:'online'},theme:'dark',colorPalette:'rose',appearance:'dark',pinnedChatId:null,settings:{showPreviews:true,showTimestamps:true,showTyping:true,reduceMotion:false},contacts:[],groups:[],calls:[],customStickers:[]});
+function load(){try{let x=JSON.parse(localStorage.getItem(KEY));if(!x||!x.profile||!Array.isArray(x.contacts))return defaultState();delete x.pin;delete x.recovery;x.calls=[];x.contacts=x.contacts.filter(c=>!isUntouchedSampleContact(c));try{localStorage.setItem(KEY,JSON.stringify(x))}catch(_){}return {...defaultState(),...x,colorPalette:x.colorPalette||((x.theme||'dark').startsWith('olive')?'olive':(x.theme||'').startsWith('mono')?'mono':'rose'),appearance:x.appearance||((x.theme||'dark').endsWith('light')||x.theme==='light'?'light':(x.theme||'dark')==='system'?'system':'dark'),profile:{...defaultState().profile,...x.profile},contacts:x.contacts.map(c=>({...c,about:c.about||'',photo:c.photo||'',status:c.status||'offline',messages:Array.isArray(c.messages)?c.messages:[]})).filter(c=>!isUntouchedSampleContact(c)),groups:Array.isArray(x.groups)?x.groups:[],calls:[],customStickers:Array.isArray(x.customStickers)?x.customStickers:[],pinnedChatId:x.pinnedChatId||null,settings:{...defaultState().settings,...(x.settings||{})}}}catch{return defaultState()}}
 let state=load(),tab='chats',current=null,pendingMessageJump=null,replyTarget=null,selectionMode=false,selectedChats=new Set(),showArchived=false,activeAudio=null,recorder=null,stream=null,chunks=[],recordStarted=0,recordPausedAt=0,recordPausedTotal=0,recordTimer=null,recordCancelled=false;
 let typingSocket=null,typingSocketConversation=null,typingReconnectTimer=null,typingSendStopTimer=null,typingDisplayTimer=null;
 function hideRemoteTyping(){clearTimeout(typingDisplayTimer);const bubble=$('remoteTypingBubble');if(!bubble||bubble.classList.contains('leaving'))return;bubble.classList.add('leaving');bubble.addEventListener('animationend',event=>{if(event.target===bubble)bubble.remove()},{once:true})}
@@ -682,7 +718,7 @@ function publishTyping(){if(!state.settings.showTyping||!current)return;const so
 window.addEventListener('beforeunload',closeTypingSocket);
 function updateChatVisualViewport(){const chat=$('chatScreen');if(!chat)return;const viewport=window.visualViewport;const height=viewport?viewport.height:window.innerHeight;const top=viewport?Math.max(0,viewport.offsetTop):0;chat.style.setProperty('--vzon-visual-height',Math.max(0,height)+'px');chat.style.setProperty('--vzon-visual-top',top+'px')}
 updateChatVisualViewport();window.addEventListener('resize',updateChatVisualViewport,{passive:true});if(window.visualViewport){window.visualViewport.addEventListener('resize',updateChatVisualViewport,{passive:true});window.visualViewport.addEventListener('scroll',updateChatVisualViewport,{passive:true})}
-function save(){try{const persisted=JSON.parse(JSON.stringify(state));for(const contact of (persisted.contacts||[]))for(const message of (contact.messages||[]))if(message.remote&&message.mediaId){message.url='';message.mediaAttempted=false;delete message.mediaLoading;}localStorage.setItem(KEY,JSON.stringify(persisted))}catch(e){toast('Storage is full. Remove large attachments or export your data.')}}
+function save(){try{const persisted=JSON.parse(JSON.stringify(state));for(const contact of (persisted.contacts||[]))for(const message of (contact.messages||[]))if(message.remote&&message.mediaId){message.url='';message.mediaAttempted=false;delete message.mediaLoading;}delete persisted.pin;delete persisted.recovery;persisted.calls=[];localStorage.setItem(KEY,JSON.stringify(persisted))}catch(e){toast('Storage is full. Remove large attachments or export your data.')}}
 function toast(msg){let el=$('toast');if(!el){el=document.createElement('div');el.id='toast';el.style.cssText='position:absolute;z-index:30;bottom:90px;left:16px;right:16px;background:var(--surface3);border:1px solid var(--line);padding:12px 14px;border-radius:12px;text-align:center;font-size:12px';$('app').append(el)}el.textContent=msg;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.display='none',2400)}
 function theme(){document.documentElement.classList.add('theme-switching');let palette=state.colorPalette||'rose',appearance=state.appearance||'dark';let mode=appearance;if(mode==='system')mode=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';let t=palette==='rose'?(mode==='light'?'light':'dark'):`${palette==='mono'?'mono':palette}-${mode}`;document.documentElement.dataset.theme=t;document.documentElement.dataset.previewMode=mode;document.querySelectorAll('.palette-preview').forEach(el=>el.dataset.mode=mode);let meta=document.querySelector('meta[name="theme-color"]');if(meta){const colors={'dark':'#080706','light':'#eee9e1','olive-dark':'#050704','olive-light':'#f0f0e7','mono-dark':'#080808','mono-light':'#f2f2f2'};meta.content=colors[t]||'#080706'}document.querySelectorAll('[data-palette]').forEach(b=>b.classList.toggle('selected',b.dataset.palette===palette));document.querySelectorAll('[data-appearance]').forEach(b=>b.classList.toggle('selected',b.dataset.appearance===appearance));requestAnimationFrame(()=>requestAnimationFrame(()=>document.documentElement.classList.remove('theme-switching')))}
 let modalCycle=0;function resetModalMotion(){const m=$('modal');m.classList.remove('dragging','sheet-dismiss','sheet-snapback');m.style.removeProperty('transform');m.style.removeProperty('opacity');m.style.removeProperty('transition')}function modal(html){const cycle=++modalCycle,back=$('modalBack'),m=$('modal');resetModalMotion();back.classList.remove('show','opening','closing','crop-editor-open','profile-sheet');m.innerHTML='<div class="sheet-grab" aria-label="Swipe down to close"><span></span></div>'+html;back.classList.add('profile-sheet','opening');void back.offsetWidth;requestAnimationFrame(()=>{if(cycle!==modalCycle)return;back.classList.add('show');back.classList.remove('opening')})}$('modalBack').addEventListener('click',e=>{if(e.target===$('modalBack'))closeModal()});function closeModal(fromSwipe=false){const cycle=++modalCycle,back=$('modalBack'),m=$('modal');if(!fromSwipe)resetModalMotion();else{m.classList.remove('dragging','sheet-snapback');m.classList.add('sheet-dismiss')}back.classList.remove('show','opening');back.classList.add('closing');setTimeout(()=>{if(cycle!==modalCycle)return;resetModalMotion();back.classList.remove('closing','crop-editor-open','profile-sheet');$('modal').innerHTML=''},500)}
@@ -690,7 +726,7 @@ function confirmAction({title='Are you sure?',message='Please confirm this actio
 function isDesktopLayout(){return window.matchMedia&&(window.matchMedia('(min-width:1000px)').matches||window.matchMedia('(min-width:760px) and (min-height:700px)').matches)}
 function setTab(next){tab=next;current=null;$('chatScreen').classList.remove('active');const desktop=isDesktopLayout();document.querySelectorAll('.screen').forEach(s=>{s.classList.toggle('active',desktop?(s.id==='chatsScreen'||s.id===next+'Screen'):s.id===next+'Screen')});$('desktopEmptyState')?.classList.toggle('hidden',!desktop||next!=='chats');document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.tab===next));renderAll();if(next==='settings')renderSettings()}
 document.querySelectorAll('.navbtn').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
-let lastDesktopMode=isDesktopLayout();if(window.matchMedia){const layoutQuery=window.matchMedia('((min-width:1000px) or (min-width:640px) and (min-height:650px))');layoutQuery.addEventListener?.('change',()=>{const wasOpen=current,activeTab=tab;lastDesktopMode=layoutQuery.matches;setTab(activeTab);if(wasOpen&&lastDesktopMode)openChat(wasOpen)});}
+if(window.matchMedia){const layoutQuery=window.matchMedia('(min-width:1000px), (min-width:760px) and (min-height:700px)');layoutQuery.addEventListener?.('change',()=>{const wasOpen=current,activeTab=tab;setTab(activeTab);if(wasOpen)openChat(wasOpen)});}
 function iconSvg(name){const paths={brand:'<path d="M7.8 3.8 L12 9.6 L16.2 3.8"/><path d="M4.5 23 A7.5 7.5 0 0 1 19.5 23"/>',plus:'<path d="M12 5v14M5 12h14"/>',user:'<circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c.8-3.2 3.3-5 7.5-5s6.7 1.8 7.5 5"/>',group:'<circle cx="9" cy="8" r="3"/><path d="M3 19c.5-2.8 2.5-4.5 6-4.5 2 0 3.5.6 4.5 1.8M16 5.5a3 3 0 0 1 0 5.8M16 15c2.7.1 4.4 1.5 5 4"/>',search:'<circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 4 4"/>',chat:'<path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.7 8.7 0 0 1-3.6-.8L4 20l1.2-3.7A7.2 7.2 0 0 1 4 12c0-4.2 3.6-7.5 8-7.5s8 2.8 8 7z"/>',phone:'<path d="M7 3H4.8A1.8 1.8 0 0 0 3 4.8C3 13.8 10.2 21 19.2 21a1.8 1.8 0 0 0 1.8-1.8V17l-4.5-2-2 2a14 14 0 0 1-5.7-5.7l2-2L9 4.8 7 3z"/>',video:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',back:'<path d="m15 18-6-6 6-6"/>',attach:'<path d="m8 12.5 6.8-6.8a3.2 3.2 0 0 1 4.5 4.5l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.2-8.2"/>',sticker:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M14 20v-5a1 1 0 0 1 1-1h5M8 9h.01M12 9h.01"/>',mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/>',micOff:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="m4 4 16 16M5 11a7 7 0 0 0 12.5 4.3M12 18v3m-4 0h8"/>' ,speaker:'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="M17 9a5 5 0 0 1 0 6M19.5 6.5a9 9 0 0 1 0 11"/>',speakerOff:'<path d="M4 10v4h4l5 4V6l-5 4H4z"/><path d="m17 9 5 6m0-6-5 6"/>',hangup:'<path d="M3 16.5c5-4.5 13-4.5 18 0l-2.5 3.2-4-1.2-.5-3a10 10 0 0 0-4 0l-.5 3-4 1.2L3 16.5z"/>',send:'<path d="m21 3-7.2 18-3.6-7.2L3 10.2 21 3z"/><path d="M10.2 13.8 15 9"/>',camera:'<path d="M4 7h3l1.5-2h7L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/>',image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-5 3 3 2-2 6 5"/>',file:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',play:'<path d="m8 5 11 7-11 7z"/>',pause:'<path d="M8 5v14M16 5v14"/>',calls:'<path d="M7 3H4.8A1.8 1.8 0 0 0 3 4.8C3 13.8 10.2 21 19.2 21a1.8 1.8 0 0 0 1.8-1.8V17l-4.5-2-2 2a14 14 0 0 1-5.7-5.7l2-2L9 4.8 7 3z"/>',settings:'<path d="M10 2.8h4l.6 2.1 1.8 1.1 2.1-.5 2 3.5-1.5 1.6v2.1l1.5 1.6-2 3.5-2.1-.5-1.8 1.1-.6 2.1h-4l-.6-2.1-1.8-1.1-2.1.5-2-3.5L5 12.7v-2.1L3.5 9l2-3.5 2.1.5 1.8-1.1z"/><circle cx="12" cy="11.7" r="3"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>'};return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]||paths.file}</svg>`}
 function installIcons(){const set=(id,name)=>{let el=$(id);if(el)el.innerHTML=iconSvg(name)};[['createGroupBtn','group'],['qrPeopleBtn','qr'],['addPersonBtn','plus'],['newCallBtn','plus'],['backChats','back'],['voiceCallBtn','phone'],['videoCallBtn','video'],['chatMoreBtn','more'],['attachBtn','attach'],['stickerBtn','sticker'],['sendBtn','mic'],['muteBtn','mic'],['speakerBtn','speaker'],['hangupBtn','hangup']].forEach(x=>set(...x));document.querySelectorAll('.search').forEach(el=>{let input=el.querySelector('input');if(input&&!el.querySelector('svg'))el.insertAdjacentHTML('afterbegin',iconSvg('search'))});document.querySelectorAll('.navbtn').forEach(b=>{let name={chats:'chat',people:'brand',calls:'calls',settings:'settings'}[b.dataset.tab];let label=b.querySelector('span');b.innerHTML=iconSvg(name);b.append(label)});}
 function avatarFallbackMarkup(person){return person.isGroup?iconSvg('group'):'<span class="avatar-placeholder" aria-hidden="true">'+iconSvg('brand').replace('<svg ','<svg class="avatar-mark" ')+'</span>'}
@@ -806,20 +842,40 @@ $('archiveViewBtn').onclick=()=>{showArchived=!showArchived;selectionMode=false;
 }
 function showAddPerson(){modal(`<h3>Add a person</h3><p>This prototype has no remote directory. Enter a person's V.ZON username to add a local contact record.</p><label class="field-label">Display name</label><input class="field" id="newPersonName" placeholder="Name" maxlength="40"><label class="field-label">Username</label><input class="field" id="newPersonHandle" placeholder="username" maxlength="30"><div class="modal-actions"><button class="secondary" id="cancelAddPerson">Cancel</button><button class="primary" id="saveAddPerson">Add contact</button></div>`);$('cancelAddPerson').onclick=closeModal;$('saveAddPerson').onclick=()=>{let name=$('newPersonName').value.trim(),handle=$('newPersonHandle').value.trim().replace(/^@/,'').toLowerCase();if(!name||!handle){toast('Enter both a name and username.');return}if(state.contacts.some(c=>c.handle.toLowerCase()===handle)){toast('That username is already in your contacts.');return}state.contacts.unshift({id:'c_'+rand(),name,handle,about:'',photo:'',status:'offline',messages:[]});save();closeModal();renderAll();toast('Contact added locally.')};}
 function showCreateGroup(){let people=state.contacts.filter(c=>!c.isGroup);modal(`<h3>Create a group</h3><p>Choose at least one contact. Group creation is stored locally in this prototype.</p><label class="field-label">Group name</label><input class="field" id="newGroupName" maxlength="48" placeholder="Group name"><div class="eyebrow">Add members</div><div id="newGroupMembers">${people.map(c=>`<label class="setting group-pick"><span><strong>${esc(c.name)}</strong><small>@${esc(c.handle)}</small></span><input type="checkbox" value="${esc(c.id)}"></label>`).join('')||'<p class="muted small">Add contacts first.</p>'}</div><div class="modal-actions"><button class="secondary" id="cancelCreateGroup">Cancel</button><button class="primary" id="saveCreateGroup">Create group</button></div>`);$('cancelCreateGroup').onclick=closeModal;$('saveCreateGroup').onclick=()=>{let name=$('newGroupName').value.trim(),ids=[...$('newGroupMembers').querySelectorAll('input:checked')].map(x=>x.value);if(!name){toast('Enter a group name.');return}if(!ids.length){toast('Choose at least one member.');return}let g={id:'g_'+rand(),name,handle:'group_'+rand().slice(0,6),about:'Group conversation',photo:'',status:'group',isGroup:true,members:[{id:'me',role:'admin'},...ids.map(id=>({id,role:'member'}))],permissions:{membersCanAdd:true,membersCanShareLink:true},messages:[]};state.contacts.unshift(g);state.groups=state.groups||[];state.groups.push(g.id);save();closeModal();renderAll();toast('Group created.')}}
-function showCallContactPicker(){modal(`<h3>Start a call</h3><p>Search your contacts, then choose an audio or video call.</p><label class="search" style="margin:8px 0 12px"><input id="callContactSearch" placeholder="Search contacts" autocomplete="off"></label><div id="callContactResults" class="call-contact-results"></div><div class="modal-actions"><button class="secondary" id="closeCallPicker">Close</button></div>`);const draw=()=>{let q=$('callContactSearch').value.trim().toLowerCase(),list=state.contacts.filter(c=>!c.isGroup&&(c.name+' '+c.handle).toLowerCase().includes(q));$('callContactResults').innerHTML=list.map(c=>`<div class="row">${avatarMarkup(c,'sm')}<span class="rowmain"><strong>${esc(c.name)}</strong><small>@${esc(c.handle)}</small></span><button class="plain" data-call-contact="${esc(c.id)}" data-kind="voice" aria-label="Audio call">${iconSvg('phone')}</button><button class="plain" data-call-contact="${esc(c.id)}" data-kind="video" aria-label="Video call">${iconSvg('video')}</button></div>`).join('')||'<p class="small muted">No matching contacts.</p>';$('callContactResults').querySelectorAll('[data-call-contact]').forEach(b=>b.onclick=()=>{let id=b.dataset.callContact,kind=b.dataset.kind;closeModal();openChat(id);startCall(kind)})};$('callContactSearch').oninput=draw;$('closeCallPicker').onclick=closeModal;draw()}
+function showCallContactPicker(){toast('Voice and video calls are not connected yet. No call was placed.')}
 $('createGroupBtn').onclick=showCreateGroup;$('addPersonBtn').onclick=showAddPerson;$('newCallBtn').onclick=showCallContactPicker;
 $('searchPeople').addEventListener('input',renderPeople);
 $('searchChats').addEventListener('input',()=>{renderChats();$('clearChatSearch').hidden=!$('searchChats').value});$('clearChatSearch').onclick=()=>{$('searchChats').value='';$('clearChatSearch').hidden=true;renderChats();$('searchChats').focus()};
-function renderCalls(){$('callHistory').innerHTML=state.calls.length?state.calls.map(c=>{let start=new Date(c.time),end=c.endedAt?new Date(c.endedAt):null,duration=c.duration!=null?Math.max(0,Math.floor(c.duration)):(end?Math.max(0,Math.floor((end-start)/1000)):null),dur=duration==null?'Not ended':`${Math.floor(duration/60)}m ${duration%60}s`;return `<div class="row call-history-row">${avatarMarkup(state.contacts.find(x=>x.id===c.contactId)||{name:c.name,photo:''})}<span class="rowmain"><strong>${esc(c.name)} · ${esc(c.kind||'voice')} call</strong><small>${c.direction==='Incoming'?'Incoming':'Outgoing'} · ${start.toLocaleDateString()} ${start.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</small><small>${end?'Ended '+end.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):(c.id===activeCallId?'In progress':'End time unavailable')} · ${dur}</small></span><div class="call-row-actions"><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="voice" aria-label="Audio call">${iconSvg('phone')}</button><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="video" aria-label="Video call">${iconSvg('video')}</button></div></div>`}).join(''):'<div class="empty"><div class="glyph">⌕</div><h2>No calls yet</h2><p>Your call history will appear here.</p></div>';$('callHistory').querySelectorAll('[data-call-again]').forEach(b=>b.onclick=()=>{let c=state.contacts.find(x=>x.id===b.dataset.callAgain);if(c){openChat(c.id);startCall(b.dataset.kind)}})}
+function renderCalls(){$('callHistory').innerHTML='<div class="empty"><div class="glyph">⌕</div><h2>Calls are not available yet</h2><p>Voice and video calling is not connected. V.ZON will not show simulated call history.</p></div>'}
 function renderSettings(){$('settingsProfile').innerHTML=`<button class="row" id="editMyProfile" style="padding:0;width:100%;text-align:left;background:transparent">${avatarMarkup(state.profile,'')}<span class="rowmain"><strong>${esc(state.profile.name)}</strong><small>@${esc(state.profile.handle)}</small><small>${esc(state.profile.id)}</small></span><span class="badge">Edit profile</span></button>`;$('editMyProfile').onclick=editProfile;$('prefPreviews').checked=state.settings.showPreviews;$('prefTimestamps').checked=state.settings.showTimestamps;$('prefTyping').checked=state.settings.showTyping!==false;$('prefMotion').checked=state.settings.reduceMotion;document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);[['prefPreviews','showPreviews'],['prefTimestamps','showTimestamps'],['prefTyping','showTyping'],['prefMotion','reduceMotion']].forEach(([id,key])=>$(id).onchange=e=>{state.settings[key]=e.target.checked;save();document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);if(key==='showTyping'&&!e.target.checked)$('typingIndicator').hidden=true;renderChats()});document.querySelectorAll('[data-palette]').forEach(b=>b.onclick=()=>{state.colorPalette=b.dataset.palette;save();theme()});document.querySelectorAll('[data-appearance]').forEach(b=>b.onclick=()=>{state.appearance=b.dataset.appearance;save();theme()});theme()}
 function renderAll(){renderChats();renderPeople();renderCalls();if(tab==='settings')renderSettings()}
 const REMOTE_MESSAGE_PREFIX='vzon-plain-v1:';
 function isRemoteUserContact(c){return !!c&&!c.isGroup&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(c.id||''))}
 function encodeRemoteText(value){const bytes=new TextEncoder().encode(value);let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return REMOTE_MESSAGE_PREFIX+btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function decodeRemoteText(value){if(typeof value!=='string'||!value.startsWith(REMOTE_MESSAGE_PREFIX))return null;try{let s=value.slice(REMOTE_MESSAGE_PREFIX.length).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const binary=atob(s),bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));return new TextDecoder().decode(bytes)}catch{return null}}
-async function chatApi(path,options={}){if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');const headers={...(options.headers||{}),Authorization:'Bearer '+authToken};if(options.body)headers['Content-Type']='application/json';const response=await fetch(path,{...options,cache:'no-store',headers});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}return data}
+async function chatApi(path,options={}){
+ if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');
+ const {timeoutMs=15000,signal:externalSignal,...requestOptions}=options;
+ const controller=new AbortController(),timeout=Math.max(1000,Math.min(120000,Number(timeoutMs)||15000));
+ const onExternalAbort=()=>controller.abort();
+ if(externalSignal?.aborted)controller.abort();else externalSignal?.addEventListener('abort',onExternalAbort,{once:true});
+ const timer=setTimeout(()=>controller.abort(),timeout);
+ const headers={...(requestOptions.headers||{}),Authorization:'Bearer '+authToken};
+ if(requestOptions.body)headers['Content-Type']='application/json';
+ try{
+  const response=await fetch(path,{...requestOptions,signal:controller.signal,cache:'no-store',headers});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}
+  return data;
+ }catch(error){
+  if(controller.signal.aborted){const timeoutError=new Error('Request timed out. Check your connection and retry.');timeoutError.code='REQUEST_TIMEOUT';throw timeoutError}
+  throw error;
+ }finally{
+  clearTimeout(timer);externalSignal?.removeEventListener('abort',onExternalAbort);
+ }
+}
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
-function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}return {...base,type:'text',text:decoded}}
+function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,conversationId:String(row.conversationId||''),serverCreatedAt:String(row.createdAt||''),from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';if(type==='file'&&mime.startsWith('video/'))type='video';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}return {...base,type:'text',text:decoded}}
 let mediaCacheDbPromise=null;
 function openMediaCache(){
  if(!('indexedDB' in window))return Promise.resolve(null);
@@ -842,7 +898,7 @@ async function writeCachedMedia(id,blob,mime,fileName){
 }
 function applyLoadedMedia(message,blob,mime,fileName){
  message.url=URL.createObjectURL(blob);
- message.name=fileName||message.name||'Attachment';message.mime=mime;message.size=blob.size;message.mediaError='';
+ message.name=fileName||message.name||'Attachment';message.mime=mime;message.size=blob.size;message.mediaError='';message.mediaRetryAfter=0;message.mediaFailureCount=0;
  if(mime.startsWith('image/'))message.type='image';else if(mime.startsWith('audio/'))message.type='voice';else if(mime.startsWith('video/'))message.type='video';
  return message;
 }
@@ -872,7 +928,7 @@ async function loadRemoteMedia(message,force=false){
   }catch(error){if(error.name==='AbortError')throw new Error('Media download timed out. Tap to retry.');throw error}
   finally{clearTimeout(timeout)}
  })();
- try{return await message.mediaLoading}catch(error){message.mediaAttempted=false;message.mediaError=error?.message||'Media download failed';message.mediaRetryAfter=Date.now()+10000;throw error}finally{message.mediaLoading=null}
+ try{return await message.mediaLoading}catch(error){message.mediaAttempted=false;message.mediaError=error?.message||'Media download failed';message.mediaFailureCount=(Number(message.mediaFailureCount)||0)+1;message.mediaRetryAfter=Date.now()+Math.min(120000,10000*Math.pow(2,Math.min(4,message.mediaFailureCount-1)));throw error}finally{message.mediaLoading=null}
 }
 async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
  if(!c||(!knownConversationId&&(c.isGroup||!isRemoteUserContact(c))))return false;
@@ -883,11 +939,15 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
   try{data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
   catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
   const remote=(Array.isArray(data.messages)?data.messages:[]).map(remoteMessageFromRow).filter(Boolean);
-  const byId=new Map((c.messages||[]).map(m=>[String(m.id),m]));let changed=false;
+  const byId=new Map((c.messages||[]).map(m=>[String(m.id),m]));
+  const pendingByClient=new Map((c.messages||[]).filter(m=>m.pending&&m.clientMessageId).map(m=>[String(m.clientMessageId),m]));
+  let changed=false;
   for(const message of remote){
+   const clientKey=String(message.clientMessageId||''),pending=pendingByClient.get(clientKey);
+   if(pending){byId.delete(String(pending.id));if(!message.replyTo)message.replyTo=pending.replyTo;pendingByClient.delete(clientKey);changed=true;}
    const key=String(message.id),existing=byId.get(key);
    if(!existing){byId.set(key,message);changed=true;continue}
-   const merged={...existing,...message,url:existing.url||message.url,reactions:existing.reactions||message.reactions,replyTo:existing.replyTo||message.replyTo,mediaError:existing.url?'':(existing.mediaError||''),mediaAttempted:!!existing.mediaAttempted};
+   const merged={...existing,...message,url:existing.url||message.url,reactions:existing.reactions||message.reactions,replyTo:existing.replyTo||message.replyTo,mediaError:existing.url?'':(existing.mediaError||''),mediaAttempted:!!existing.mediaAttempted,mediaRetryAfter:Number(existing.mediaRetryAfter)||0,mediaFailureCount:Number(existing.mediaFailureCount)||0};
    if(existing.type!==merged.type||existing.text!==merged.text||existing.mediaId!==merged.mediaId||existing.name!==merged.name||existing.mime!==merged.mime||existing.size!==merged.size||existing.duration!==merged.duration||existing.time!==merged.time||existing.deliveredAt!==merged.deliveredAt||existing.readAt!==merged.readAt)changed=true;
    byId.set(key,merged);
   }
@@ -895,7 +955,7 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
   if(changed&&current===c.id)renderMessages();
   const mediaItems=c.messages.filter(m=>m.mediaId&&!m.url&&!m.mediaAttempted&&(!m.mediaRetryAfter||m.mediaRetryAfter<=Date.now()));
   for(const message of mediaItems){loadRemoteMedia(message).then(()=>{save();if(current===c.id)renderMessages()}).catch(error=>{message.mediaError=error.message||'Media download failed';save();console.warn('Media download failed:',error);if(current===c.id)renderMessages()});}
-  const eligibleIncoming=c.messages.filter(m=>m.remote&&m.from==='them'&&(!m.mediaId||!!m.url));
+  const eligibleIncoming=c.messages.filter(m=>m.remote&&m.from==='them');
   const deliveryIds=eligibleIncoming.filter(m=>!m.deliveredAt).map(m=>m.id);
   if(deliveryIds.length){try{await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages/receipts',{method:'POST',body:JSON.stringify({status:'delivered',messageIds:deliveryIds})});const now=new Date().toISOString(),ids=new Set(deliveryIds.map(String));for(const message of c.messages)if(ids.has(String(message.id))&&!message.deliveredAt)message.deliveredAt=now;changed=true}catch(error){console.warn('Delivery receipt update failed:',error)}}
   const visible=current===c.id&&document.visibilityState==='visible'&&$('chatScreen').classList.contains('active');
@@ -909,8 +969,9 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
  }
 }
 let syncRemoteRunning=false;
+const pendingTextInFlight=new Set();
 async function syncRemoteConversations(){
- if(!authToken||syncRemoteRunning)return;syncRemoteRunning=true;
+ if(!authToken||syncRemoteRunning)return;syncRemoteRunning=true;retryPendingTextMessages();
  try{
   let data={currentUserId:state.profile.id,conversations:[]};
   try{data=await chatApi('/api/conversations');}
@@ -1014,7 +1075,16 @@ async function syncRemoteConversations(){
    if(!message)continue;
    const contact=target.contact;
    if(!Array.isArray(contact.messages))contact.messages=[];
-   const existingIndex=contact.messages.findIndex(item=>String(item.id)===String(message.id));
+   let existingIndex=contact.messages.findIndex(item=>String(item.id)===String(message.id));
+   const clientIndex=message.clientMessageId?contact.messages.findIndex(item=>String(item.clientMessageId||'')===String(message.clientMessageId)): -1;
+   if(existingIndex<0&&clientIndex>=0){
+    const existingClient=contact.messages[clientIndex];
+    if(existingClient.pending){
+     if(!message.replyTo)message.replyTo=existingClient.replyTo;
+     contact.messages.splice(clientIndex,1);
+     inboxMessagesChanged=true;
+    }else existingIndex=clientIndex;
+   }
    if(existingIndex<0){
     contact.messages.push(message);
     inboxMessagesChanged=true;
@@ -1047,12 +1117,187 @@ async function syncRemoteConversations(){
 }
 let chatSyncTimer=null;
 let initialChatPositionFor=null;
+let forceChatScrollToLatest=false;
 
-function startChatSync(){if(chatSyncTimer)clearInterval(chatSyncTimer);syncRemoteConversations();chatSyncTimer=setInterval(syncRemoteConversations,4000)}
+function startChatSync(){if(chatSyncTimer)clearInterval(chatSyncTimer);retryPendingTextMessages();syncRemoteConversations();chatSyncTimer=setInterval(syncRemoteConversations,4000)}
+window.addEventListener('online',()=>{retryPendingTextMessages();syncRemoteConversations()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){retryPendingTextMessages();syncRemoteConversations()}});
 function openChat(id){let c=state.contacts.find(x=>x.id===id);if(!c)return;if(String(current)!==String(id))closeTypingSocket();current=id;tab='chats';const desktop=isDesktopLayout();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',desktop&&s.id==='chatsScreen'));$('chatScreen').classList.add('active');$('desktopEmptyState')?.classList.add('hidden');document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.tab==='chats'));$('messages').scrollTop=0;initialChatPositionFor=String(id);$('chatAvatar').innerHTML=c.photo?`<img src="${c.photo}" alt="">`:avatarFallbackMarkup(c);$('chatAvatar').classList.toggle('no-photo',!c.photo);$('chatAvatar').classList.toggle('has-photo',!!c.photo);$('chatName').textContent=c.name;$('chatHandle').textContent=c.isGroup?'Group · '+(c.members?.length||0)+' members':(c.status||'');$('typingIndicator').hidden=true;$('voiceCallBtn').style.display=c.isGroup?'none':'grid';$('videoCallBtn').style.display=c.isGroup?'none':'grid';renderMessages();if(isRemoteUserContact(c)){refreshRemoteMessages(c,false).catch(error=>toast(error.message));ensureRemoteConversation(c).then(()=>connectTyping(c)).catch(error=>console.warn('V.ZON typing setup failed:',error))}}
 function back(){closeTypingSocket();current=null;$('chatScreen').classList.remove('active');setTab('chats')}$('backChats').onclick=back;
 function formatMediaSize(bytes){const n=Number(bytes)||0;if(n<=0)return 'Size unavailable';return n<1024?(n+' B'):n<1048576?((n/1024).toFixed(1)+' KB'):((n/1048576).toFixed(2)+' MB')}function formatVoiceDuration(value){const raw=String(value||'');if(/^\d+(?:\.\d+)?s$/.test(raw)){const n=Math.max(0,Math.floor(parseFloat(raw)));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}return raw||'0:00'}
-function renderMessages(){let c=state.contacts.find(x=>x.id===current);if(!c)return;const host=$('messages'),wasInitiallyEmpty=!host.querySelector('.message-item'),wasNearBottom=host.scrollHeight-host.scrollTop-host.clientHeight<90,oldScrollTop=host.scrollTop,anchor=[...host.querySelectorAll('.message-item')].find(el=>el.getBoundingClientRect().bottom>host.getBoundingClientRect().top),anchorId=anchor?.dataset.itemId,anchorOffset=anchor?anchor.getBoundingClientRect().top-host.getBoundingClientRect().top:0;host.innerHTML='<div class="daylabel">This is the beginning of your conversation</div>'+c.messages.map(m=>{let body='';if(m.type==='text')body=esc(m.text);else if(m.type==='sticker')body=m.stickerUrl?`<img class="custom-sticker-image" src="${esc(m.stickerUrl)}" alt="Sticker">`:`<span style="font-size:34px">${esc(m.text)}</span>`;else if(m.type==='image'||String(m.mime||'').startsWith('image/'))body=m.url?`<button class="photo-open" type="button" data-full-image="${esc(m.url)}" aria-label="Open photo full screen"><img src="${esc(m.url)}" alt="Photo" loading="lazy"></button>`:`<div class="photo-unavailable">${m.mediaId?(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Photo unavailable · Tap to retry</button>':'<span class="photo-loading">Downloading photo…</span>'):'Photo unavailable'}</div>`;else if(m.type==='video')body=`<video class="chat-video" controls playsinline preload="metadata" src="${m.url}"></video>`;else if(m.type==='voice'||(m.type==='file'&&(m.mime||'').startsWith('audio/')))body=m.mediaId&&!m.url?`<div class="voice-loading">${m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Voice unavailable · Tap to retry</button>':`<span>Downloading voice message…</span><small class="voice-pending-duration">${esc(formatVoiceDuration(m.duration))}</small>`}</div>`:`<div class="voice-player" data-voice-player><button type="button" data-play aria-label="Play voice message">▶</button><div class="voice-track"><input data-progress type="range" min="0" max="1000" value="0" aria-label="Seek voice message"><div class="voice-times"><span data-elapsed>0:00</span><span data-duration>${esc(formatVoiceDuration(m.duration))}</span></div><small class="voice-size" data-file-size>${formatMediaSize(m.size)}</small></div><button type="button" data-speed aria-label="Playback speed">1×</button><audio preload="metadata" src="${esc(m.url||'')}"></audio><small class="voice-error" data-audio-error hidden>Audio cannot be played on this device.</small></div>`;else if(m.type==='file')body=`<a href="${m.url}" download="${esc(m.name||'download')}" style="color:inherit;text-decoration:none;display:flex;align-items:center;gap:8px">${iconSvg('file')} ${esc(m.name||'Attachment')} · Download</a>`;else body=`<span style="display:flex;align-items:center;gap:8px">${iconSvg('file')} ${esc(m.name||'Attachment')}</span>`;return `<div class="message-item ${m.from==='me'?'mine':''}" data-item-id="${esc(m.id)}">${m.replyTo?(()=>{let original=c.messages.find(x=>x.id===m.replyTo);return original?`<button class="reply-quote" type="button" data-jump-reply="${esc(m.replyTo)}"><strong>↩ ${original.from==='me'?'You':esc(c.name)}</strong><span>${esc(original.text||original.name||'Attachment')}</span></button>`:''})():''}<div class="bubble ${m.from==='me'?'mine':''}" data-message-id="${esc(m.id)}">${body}<time title="${new Date(m.time).toLocaleString()}">${time(m.time)}${m.demo?' · Demo sample':''}${m.from==='me'&&m.remote?`<span class="message-receipt ${m.readAt?'read':m.deliveredAt?'delivered':'sent'}" title="${m.readAt?'Read':m.deliveredAt?'Delivered':'Saved on server'}">${m.readAt||m.deliveredAt?'✓✓':'✓'}</span>`:''}</time></div>${(Array.isArray(m.reactions)?m.reactions:(m.reaction?[{emoji:m.reaction,from:'me'}]:[])).length?`<div class="reaction-attachment">${(Array.isArray(m.reactions)?m.reactions:(m.reaction?[{emoji:m.reaction,from:'me'}]:[])).map(r=>`<span class="reaction-chip" title="${esc(r.from||'Reaction')}">${esc(r.emoji||r)}</span>`).join('')}</div>`:''}</div>`}).join('');const initialPosition=initialChatPositionFor===String(current)&&c.messages.length>0;if(initialPosition)initialChatPositionFor=null;const keepBottom=!!(initialPosition||wasNearBottom);host.querySelectorAll('.bubble img').forEach(img=>{img.loading='eager'});if(pendingMessageJump){let target=$('messages').querySelector(`[data-message-id="${CSS.escape(pendingMessageJump)}"]`);if(target){target.scrollIntoView({block:'center'});target.classList.add('reply-highlight');setTimeout(()=>target.classList.remove('reply-highlight'),1300)}pendingMessageJump=null}else if(keepBottom){host.scrollTop=host.scrollHeight}else{const restoreViewport=()=>{const sameAnchor=anchorId&&host.querySelector('[data-item-id="'+CSS.escape(anchorId)+'"]');if(sameAnchor){host.scrollTop+=sameAnchor.getBoundingClientRect().top-host.getBoundingClientRect().top-anchorOffset}else host.scrollTop=oldScrollTop};restoreViewport();requestAnimationFrame(restoreViewport)}$('messages').querySelectorAll('[data-retry-media]').forEach(button=>{button.onclick=async()=>{const contact=state.contacts.find(x=>String(x.id)===String(current));const message=contact?.messages.find(x=>String(x.id)===String(button.dataset.retryMedia));if(!message)return;message.mediaError='';button.textContent='Downloading…';try{await loadRemoteMedia(message,true);save();if(current===contact.id)renderMessages()}catch(error){message.mediaError=error.message||'Photo download failed';save();if(current===contact.id)renderMessages();toast(message.mediaError)}}});$('messages').querySelectorAll('.voice-player').forEach(w=>{let a=w.querySelector('audio'),speed=w.querySelector('[data-speed]'),play=w.querySelector('[data-play]'),bar=w.querySelector('[data-progress]'),elapsed=w.querySelector('[data-elapsed]'),duration=w.querySelector('[data-duration]'),error=w.querySelector('[data-audio-error]');if(!a)return;let rates=[1,1.5,2],rateIndex=0,fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};const clearError=()=>{if(error)error.hidden=true};const showError=()=>{if(error){error.textContent=a.error?'Audio playback failed (browser media error '+a.error.code+').':'Audio cannot be played in this browser.';error.hidden=false}};w.addEventListener('pointerdown',e=>e.stopPropagation());w.addEventListener('pointermove',e=>e.stopPropagation());w.addEventListener('pointerup',e=>e.stopPropagation());w.addEventListener('pointercancel',e=>e.stopPropagation());w.addEventListener('click',e=>e.stopPropagation());play.onclick=()=>{if(a.paused){document.querySelectorAll('.voice-player audio').forEach(x=>{if(x!==a)x.pause()});clearError();a.play().catch(showError)}else a.pause()};a.onloadedmetadata=()=>{if(Number.isFinite(a.duration)&&duration)duration.textContent=fmt(a.duration)};a.onerror=showError;a.onplay=()=>{play.textContent='Ⅱ';clearError()};a.onpause=()=>play.textContent='▶';a.ontimeupdate=()=>{if(a.duration){bar.value=Math.round(a.currentTime/a.duration*1000);elapsed.textContent=fmt(a.currentTime)}};a.onended=()=>{bar.value=0;elapsed.textContent='0:00';play.textContent='▶'};bar.oninput=()=>{if(a.duration)a.currentTime=(Number(bar.value)/1000)*a.duration};speed.onclick=()=>{rateIndex=(rateIndex+1)%rates.length;a.playbackRate=rates[rateIndex];speed.textContent=rates[rateIndex]+'×';speed.setAttribute('aria-label','Playback speed '+rates[rateIndex]+'x')}})}
+function messageRenderState(m){
+ return {from:m.from,type:m.type,text:m.text,stickerUrl:m.stickerUrl,url:m.url,mime:m.mime,mediaId:m.mediaId,name:m.name,size:m.size,duration:m.duration,mediaError:m.mediaError,replyTo:m.replyTo,reactions:JSON.stringify(Array.isArray(m.reactions)?m.reactions:[]),reaction:m.reaction,demo:!!m.demo};
+}
+function messageContentChanged(node,m){
+ const old=node.__vzonMessageState;
+ if(!old)return true;
+ const next=messageRenderState(m);
+ return Object.keys(next).some(key=>old[key]!==next[key]);
+}
+function rememberMessageState(node,m){node.__vzonMessageState=messageRenderState(m)}
+function renderMessageMarkup(m,c){
+ let body='';
+ const isVoice=m.type==='voice'||(m.type==='file'&&String(m.mime||'').startsWith('audio/'));
+ if(m.type==='text')body=esc(m.text||'');
+ else if(m.type==='sticker')body=m.stickerUrl?'<img class="custom-sticker-image" src="'+esc(m.stickerUrl)+'" alt="Sticker">':'<span style="font-size:34px">'+esc(m.text||'')+'</span>';
+ else if(m.type==='image'||String(m.mime||'').startsWith('image/')){
+  body=m.url?'<button class="photo-open" type="button" data-full-image="'+esc(m.url)+'" aria-label="Open photo full screen"><img src="'+esc(m.url)+'" alt="Photo" loading="eager"></button>':
+   '<div class="media-placeholder photo-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Photo unavailable · Tap to retry</button>':(m.mediaId?'<span class="photo-loading">Downloading photo…</span>':'<span class="photo-loading">Photo unavailable</span>'))+'</div>';
+ }else if(m.type==='video'||String(m.mime||'').startsWith('video/')){
+  body=m.url?'<video class="chat-video" controls playsinline preload="metadata" src="'+esc(m.url)+'"></video>':
+   '<div class="media-placeholder video-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Video unavailable · Tap to retry</button>':(m.mediaId?'<span class="photo-loading">Downloading video…</span>':'<span class="photo-loading">Video unavailable</span>'))+'</div>';
+ }else if(isVoice){
+  if(!m.url&&!m.mediaId){
+   body='<div class="media-placeholder file-unavailable"><span class="photo-loading">Voice message unavailable</span></div>';
+  }else if(m.mediaId&&!m.url){
+   body='<div class="voice-loading" aria-live="polite">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Voice unavailable · Tap to retry</button>':(m.mediaId?'<span>Downloading voice message…</span>':'<span>Voice message unavailable</span>'))+
+    '<span class="voice-pending-duration">'+esc(formatVoiceDuration(m.duration))+'</span>'+(m.size?'<small class="voice-size">'+esc(formatMediaSize(m.size))+'</small>':'')+'</div>';
+  }else{
+   body='<div class="voice-player" data-voice-player><button type="button" data-play aria-label="Play voice message">▶</button><div class="voice-track"><input data-progress type="range" min="0" max="1000" value="0" aria-label="Seek voice message"><div class="voice-times"><span data-elapsed>0:00</span><span data-duration>'+esc(formatVoiceDuration(m.duration))+'</span></div><small class="voice-size" data-file-size>'+esc(formatMediaSize(m.size))+'</small><small class="voice-status" data-audio-status aria-live="polite"></small></div><button type="button" data-speed aria-label="Playback speed">1×</button><audio preload="metadata" src="'+esc(m.url||'')+'"></audio><small class="voice-error" data-audio-error hidden>Audio cannot be played on this device.</small></div>';
+  }
+ }else if(m.type==='file'){
+  body=m.url?'<a href="'+esc(m.url)+'" download="'+esc(m.name||'download')+'" class="attachment-link">'+iconSvg('file')+' '+esc(m.name||'Attachment')+' · Download</a>':
+   '<div class="media-placeholder file-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Attachment unavailable · Tap to retry</button>':(m.mediaId?'<span class="photo-loading">Downloading attachment…</span>':'<span class="photo-loading">Attachment unavailable</span>'))+'</div>';
+ }else body='<span class="attachment-link">'+iconSvg('file')+' '+esc(m.name||'Attachment')+'</span>';
+ const original=m.replyTo?c.messages.find(x=>String(x.id)===String(m.replyTo)):null;
+ const reply=original?'<button class="reply-quote" type="button" data-jump-reply="'+esc(m.replyTo)+'"><strong>↩ '+(original.from==='me'?'You':esc(c.name))+'</strong><span>'+esc(original.text||original.name||'Attachment')+'</span></button>':'';
+ const reactions=Array.isArray(m.reactions)?m.reactions:(m.reaction?[{emoji:m.reaction,from:'me'}]:[]);
+ const reactionMarkup=reactions.length?'<div class="reaction-attachment">'+reactions.map(r=>'<span class="reaction-chip" title="'+esc(r.from||'Reaction')+'">'+esc(r.emoji||r)+'</span>').join('')+'</div>':'';
+ return '<div class="message-item '+(m.from==='me'?'mine':'')+'" data-item-id="'+esc(m.id)+'">'+reply+'<div class="bubble '+(m.from==='me'?'mine':'')+'" data-message-id="'+esc(m.id)+'">'+body+'<time data-message-time></time></div>'+reactionMarkup+'</div>';
+}
+function updateMessageTime(node,m){
+ const el=node.querySelector('[data-message-time]');
+ if(!el)return;
+ el.title=new Date(m.time).toLocaleString();
+ el.replaceChildren(document.createTextNode(time(m.time)+(m.demo?' · Demo sample':'')));
+ if(m.pending){
+  const status=document.createElement('button');
+  status.type='button';status.className='message-send-status';
+  if(m.sendError){status.dataset.retrySend=m.clientMessageId;status.textContent='Not sent · Retry';status.title=m.sendError}
+  else{status.textContent='Sending…';status.disabled=true}
+  el.append(status);
+ }else if(m.from==='me'&&m.remote){
+  const receipt=document.createElement('span');
+  receipt.className='message-receipt '+(m.readAt?'read':m.deliveredAt?'delivered':'sent');
+  receipt.title=m.readAt?'Read':m.deliveredAt?'Delivered':'Saved on server';
+  receipt.textContent=m.readAt||m.deliveredAt?'✓✓':'✓';
+  el.append(receipt);
+ }
+}
+function createMessageNode(m,c){
+ const template=document.createElement('template');
+ template.innerHTML=renderMessageMarkup(m,c).trim();
+ const node=template.content.firstElementChild;
+ rememberMessageState(node,m);
+ updateMessageTime(node,m);
+ return node;
+}
+function installVoicePlayer(w){
+ if(w.dataset.playerReady==='1')return;
+ const a=w.querySelector('audio'),speed=w.querySelector('[data-speed]'),play=w.querySelector('[data-play]'),bar=w.querySelector('[data-progress]'),elapsed=w.querySelector('[data-elapsed]'),duration=w.querySelector('[data-duration]'),error=w.querySelector('[data-audio-error]'),status=w.querySelector('[data-audio-status]');
+ if(!a||!speed||!play||!bar)return;
+ w.dataset.playerReady='1';
+ const rates=[1,1.5,2];let rateIndex=0;
+ const fmt=value=>{const n=Math.max(0,Math.floor(Number(value)||0));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};
+ const clearError=()=>{if(error)error.hidden=true};
+ const showError=()=>{if(error){error.textContent=a.error?'Audio playback failed (browser media error '+a.error.code+').':'Audio cannot be played in this browser.';error.hidden=false}if(status)status.textContent='Playback unavailable';};
+ const updateDuration=()=>{if(Number.isFinite(a.duration)&&a.duration>0&&duration)duration.textContent=fmt(a.duration)};
+ ['pointerdown','pointermove','pointerup','pointercancel','click'].forEach(type=>w.addEventListener(type,event=>event.stopPropagation()));
+ play.addEventListener('click',()=>{
+  if(a.paused){document.querySelectorAll('.voice-player audio').forEach(other=>{if(other!==a)other.pause()});clearError();if(status)status.textContent='';a.play().catch(showError)}
+  else a.pause();
+ });
+ a.addEventListener('loadedmetadata',updateDuration);
+ a.addEventListener('durationchange',updateDuration);
+ a.addEventListener('error',showError);
+ a.addEventListener('waiting',()=>{if(status)status.textContent='Buffering…'});
+ a.addEventListener('stalled',()=>{if(status)status.textContent='Connection stalled…'});
+ a.addEventListener('playing',()=>{play.textContent='Ⅱ';clearError();if(status)status.textContent=''});
+ a.addEventListener('pause',()=>{if(!a.ended)play.textContent='▶'});
+ a.addEventListener('timeupdate',()=>{if(Number.isFinite(a.duration)&&a.duration>0){bar.value=String(Math.round(a.currentTime/a.duration*1000));if(elapsed)elapsed.textContent=fmt(a.currentTime)}});
+ a.addEventListener('ended',()=>{bar.value='0';if(elapsed)elapsed.textContent='0:00';play.textContent='▶'});
+ bar.addEventListener('input',()=>{if(Number.isFinite(a.duration)&&a.duration>0)a.currentTime=(Number(bar.value)/1000)*a.duration});
+ speed.addEventListener('click',()=>{rateIndex=(rateIndex+1)%rates.length;a.playbackRate=rates[rateIndex];speed.textContent=rates[rateIndex]+'×';speed.setAttribute('aria-label','Playback speed '+rates[rateIndex]+'x')});
+ a.load();
+}
+function renderMessages(){
+ const c=state.contacts.find(x=>String(x.id)===String(current));
+ if(!c)return;
+ const host=$('messages'),chatId=String(current);
+ const wasNearBottom=host.scrollHeight-host.scrollTop-host.clientHeight<90;
+ const oldScrollTop=host.scrollTop,hostRect=host.getBoundingClientRect();
+ const anchor=[...host.querySelectorAll('.message-item')].find(el=>{const rect=el.getBoundingClientRect();return rect.bottom>hostRect.top&&rect.top<hostRect.bottom});
+ const anchorId=anchor?.dataset.itemId,anchorOffset=anchor?anchor.getBoundingClientRect().top-hostRect.top:0;
+ let day=host.querySelector('.daylabel');
+ if(!day){day=document.createElement('div');day.className='daylabel';day.textContent='This is the beginning of your conversation';host.prepend(day);}
+ const existing=new Map([...host.querySelectorAll('.message-item')].map(node=>[String(node.dataset.itemId),node]));
+ const kept=new Set(),seen=new Set();
+ let cursor=day.nextSibling;
+ for(const message of c.messages||[]){
+  const id=String(message.id);
+  if(seen.has(id))continue;
+  seen.add(id);
+  let node=existing.get(id);
+  if(node&&messageContentChanged(node,message)){
+   const previousNode=node,replacement=createMessageNode(message,c);
+   node.replaceWith(replacement);node=replacement;if(cursor===previousNode)cursor=replacement;existing.set(id,node);
+  }else if(!node){
+   node=createMessageNode(message,c);
+   host.insertBefore(node,cursor);
+   existing.set(id,node);
+  }else{
+   node.className='message-item '+(message.from==='me'?'mine':'');
+   const bubble=node.querySelector('.bubble');
+   if(bubble)bubble.className='bubble '+(message.from==='me'?'mine':'');
+   rememberMessageState(node,message);
+   updateMessageTime(node,message);
+  }
+  if(node!==cursor)host.insertBefore(node,cursor);
+  cursor=node.nextSibling;
+  kept.add(node);
+ }
+ for(const node of host.querySelectorAll('.message-item'))if(!kept.has(node))node.remove();
+ if(!host.dataset.retryHandler){
+  host.dataset.retryHandler='1';
+  host.addEventListener('click',async event=>{
+   const retrySend=event.target.closest('[data-retry-send]');
+   if(retrySend&&host.contains(retrySend)){
+    event.stopPropagation();
+    const contact=state.contacts.find(item=>String(item.id)===String(current));
+    const message=contact?.messages.find(item=>String(item.clientMessageId)===String(retrySend.dataset.retrySend)&&item.pending);
+    if(message){message.retryAfter=0;message.sendError='';sendPendingTextMessage(contact,message,true)}
+    return;
+   }
+   const button=event.target.closest('[data-retry-media]');
+   if(!button||!host.contains(button))return;
+   event.stopPropagation();
+   const contact=state.contacts.find(item=>String(item.id)===String(current));
+   const message=contact?.messages.find(item=>String(item.id)===String(button.dataset.retryMedia));
+   if(!message||message.mediaLoading)return;
+   message.mediaError='';message.mediaAttempted=true;
+   renderMessages();
+   try{await loadRemoteMedia(message,true);save();if(String(current)===String(contact.id))renderMessages()}
+   catch(error){message.mediaError=error.message||'Media download failed';save();if(String(current)===String(contact.id))renderMessages();toast(message.mediaError)}
+  });
+ }
+ host.querySelectorAll('.voice-player').forEach(installVoicePlayer);
+ const initialPosition=initialChatPositionFor===chatId&&(c.messages||[]).length>0;
+ if(initialPosition)initialChatPositionFor=null;
+ const forceBottom=forceChatScrollToLatest;forceChatScrollToLatest=false;
+ if(pendingMessageJump){
+  const target=host.querySelector('[data-message-id="'+CSS.escape(pendingMessageJump)+'"]');
+  if(target){target.scrollIntoView({block:'center'});target.classList.add('reply-highlight');setTimeout(()=>target.classList.remove('reply-highlight'),1300);pendingMessageJump=null;}
+ }else if(initialPosition||forceBottom||wasNearBottom){
+  host.scrollTop=host.scrollHeight;
+ }else if(anchorId){
+  requestAnimationFrame(()=>{
+   if(String(current)!==chatId)return;
+   const sameAnchor=host.querySelector('[data-item-id="'+CSS.escape(anchorId)+'"]');
+   if(sameAnchor)host.scrollTop+=sameAnchor.getBoundingClientRect().top-host.getBoundingClientRect().top-anchorOffset;
+   else host.scrollTop=oldScrollTop;
+  });
+ }else host.scrollTop=oldScrollTop;
+}
 // Message actions: iMessage-inspired quick reactions, emoji picker and anchored context menu.
 (function installMessageGestures(){
  const host=$('messages');if(!host)return;let pressTimer=null,startX=0,startY=0,target=null,moved=false,lastTap={id:null,time:0};
@@ -1176,7 +1421,43 @@ function editProfile(){
 }
 function fileData(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function optimizePhoto(file,maxSide=2048,quality=.92){return new Promise((resolve,reject)=>{let reader=new FileReader();reader.onerror=reject;reader.onload=()=>{let img=new Image();img.onerror=reject;img.onload=()=>{let scale=Math.min(1,maxSide/Math.max(img.width,img.height)),w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale)),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;let ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,w,h);resolve(canvas.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
-async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';let conversationId=await ensureRemoteConversation(c),uploaded;try{uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};const clientMessageId=rand();let sent;try{sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=URL.createObjectURL(blob);message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;writeCachedMedia(message.mediaId,blob,mimeType,fileName).catch(error=>console.warn('Local media cache unavailable:',error));c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages();renderChats();toast('Media sent.');}
+async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
+ if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');
+ if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');
+ mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();
+ const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});
+ const dataBase64=dataUrl.split(',')[1]||'';
+ const clientMessageId=rand();
+ const uploadAttachment=conversationId=>chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})});
+ const sendMediaMessage=(conversationId,uploaded)=>{
+  if(!uploaded?.mediaId)throw new Error('The server did not return an attachment ID.');
+  const payload={mediaId:uploaded.mediaId,name:uploaded.fileName||fileName,mime:uploaded.mimeType||mimeType,type,size:blob.size,duration};
+  return chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})});
+ };
+ let conversationId=await ensureRemoteConversation(c),uploaded=null,sent=null;
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   uploaded=await uploadAttachment(conversationId);
+   sent=await sendMediaMessage(conversationId,uploaded);
+   break;
+  }catch(error){
+   if(error.status!==404||attempt===1)throw error;
+   // An attachment is conversation-scoped. If either upload or message
+   // creation reports a stale conversation, resolve a new ID and upload the
+   // bytes again under that ID; never reuse the old attachment reference.
+   c.remoteConversationId=null;save();
+   conversationId=await ensureRemoteConversation(c,true);
+   uploaded=null;
+  }
+ }
+ if(!sent?.message)throw new Error('The server did not confirm the media message.');
+ const message=remoteMessageFromRow(sent.message);
+ if(!message)throw new Error('Media message could not be confirmed.');
+ message.url=URL.createObjectURL(blob);message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;
+ writeCachedMedia(message.mediaId,blob,mimeType,fileName).catch(error=>console.warn('Local media cache unavailable:',error));
+ c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+ forceChatScrollToLatest=true;save();renderMessages();renderChats();toast('Media sent.');
+}
 async function resolveRemoteUserContact(c){
  if(!c||c.isGroup)return false;
  if(isRemoteUserContact(c))return true;
@@ -1191,69 +1472,82 @@ async function resolveRemoteUserContact(c){
  save();renderChats();renderPeople();
  return true;
 }
+async function sendPendingTextMessage(c,pending,notify=false){
+ const clientMessageId=String(pending?.clientMessageId||'');
+ if(!c||!pending?.pending||!clientMessageId||!authToken||pendingTextInFlight.has(clientMessageId))return false;
+ pendingTextInFlight.add(clientMessageId);pending.sendError='';
+ if(String(current)===String(c.id))renderMessages();
+ try{
+  const result=await chatApi('/api/messages/send',{
+   method:'POST',timeoutMs:18000,
+   body:JSON.stringify({
+    peerUserId:isRemoteUserContact(c)?String(c.id):'',
+    peerUsername:String(c.handle||'').trim().replace(/^@/,'').toLowerCase(),
+    clientMessageId,encryptedContent:encodeRemoteText(String(pending.text||'')),contentType:'text'
+   })
+  });
+  if(result.recipient?.id){
+   const oldId=String(c.id);
+   c.id=String(result.recipient.id);c.name=result.recipient.displayName||c.name;c.handle=result.recipient.username||c.handle;c.photo=result.recipient.photo||c.photo||'';c.remote=true;
+   if(String(current)===oldId)current=c.id;
+  }
+  if(!result?.success||!result?.conversationId||!result?.message?.id||result.message.clientMessageId!==clientMessageId||result.message.conversationId!==result.conversationId){
+   throw new Error('The server did not confirm that this exact message was saved.');
+  }
+  const message=remoteMessageFromRow(result.message);
+  if(!message)throw new Error('The server saved the message but returned an unreadable message.');
+  if(pending.replyTo)message.replyTo=pending.replyTo;
+  c.remoteConversationId=result.conversationId;c.remote=true;
+  const existing=c.messages.find(item=>item.clientMessageId===clientMessageId&&item.id!==pending.id);
+  const confirmed=existing?{...existing,...message,deliveredAt:existing.deliveredAt||message.deliveredAt||null,readAt:existing.readAt||message.readAt||null,replyTo:pending.replyTo||existing.replyTo||message.replyTo}:message;
+  c.messages=c.messages.filter(item=>item.id!==pending.id&&item.clientMessageId!==clientMessageId);
+  c.messages.push(confirmed);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+  save();renderChats();if(String(current)===String(c.id))renderMessages();
+  return true;
+ }catch(error){
+  const alreadySynced=c.messages.some(item=>item.clientMessageId===clientMessageId&&!item.pending);
+  if(alreadySynced)return true;
+  pending.sendAttempts=(Number(pending.sendAttempts)||0)+1;
+  pending.sendError=error.message||'Message could not be sent.';
+  const retryable=!error.status||error.status===408||error.status===429||error.status>=500;
+  pending.retryAfter=retryable?Date.now()+Math.min(60000,1000*Math.pow(2,Math.min(6,pending.sendAttempts-1))):Number.MAX_SAFE_INTEGER;
+  save();renderChats();if(String(current)===String(c.id))renderMessages();
+  console.error('V.ZON text send failed:',error);
+  if(notify)toast(pending.sendError);
+  return false;
+ }finally{pendingTextInFlight.delete(clientMessageId)}
+}
+function retryPendingTextMessages(){
+ if(!authToken)return;
+ let started=0;const now=Date.now();
+ for(const contact of state.contacts){
+  for(const message of contact.messages||[]){
+   if(!message.pending||!message.clientMessageId||pendingTextInFlight.has(String(message.clientMessageId)))continue;
+   if(Number(message.retryAfter||0)>now)continue;
+   sendPendingTextMessage(contact,message,false);started++;
+   if(started>=3)return;
+  }
+ }
+}
 async function sendText(){
  const input=$('messageInput'),text=input.value.trim();
  if(!text||!current)return;
  const c=state.contacts.find(x=>String(x.id)===String(current));
  if(!c)return;
- const clientMessageId=crypto.randomUUID();
- const encryptedContent=encodeRemoteText(text);
- const pendingId='pending-'+clientMessageId;
- const replyId=replyTarget?.id||null;
- const pending={id:pendingId,clientMessageId,from:'me',type:'text',text,time:Date.now(),remote:true,pending:true};
+ const clientMessageId=crypto.randomUUID(),pendingId='pending-'+clientMessageId,replyId=replyTarget?.id||null;
+ const pending={id:pendingId,clientMessageId,from:'me',type:'text',text,time:Date.now(),remote:true,pending:true,sendAttempts:0,retryAfter:0};
  if(replyId)pending.replyTo=replyId;
- c.messages.push(pending);
- c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
- input.value='';input.style.height='42px';
- replyTarget=null;updateReplyPreview();updateComposerAction();
+ c.messages.push(pending);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+ forceChatScrollToLatest=true;
+ input.value='';input.style.height='42px';replyTarget=null;updateReplyPreview();updateComposerAction();
  save();if(current===c.id)renderMessages();renderChats();
- try{
-  const result=await chatApi('/api/messages/send',{
-   method:'POST',
-   body:JSON.stringify({
-    peerUserId:isRemoteUserContact(c)?String(c.id):'',
-    peerUsername:String(c.handle||'').trim().replace(/^@/,'').toLowerCase(),
-    clientMessageId,encryptedContent,contentType:'text'
-   })
-  });
-  if(result.recipient?.id){
-   const oldId=String(c.id);
-   c.id=String(result.recipient.id);
-   c.name=result.recipient.displayName||c.name;
-   c.handle=result.recipient.username||c.handle;
-   c.photo=result.recipient.photo||c.photo||'';
-   c.remote=true;
-   if(String(current)===oldId)current=c.id;
-  }
-  if(!result?.success||!result?.conversationId||!result?.message?.id||
-     result.message.clientMessageId!==clientMessageId||
-     result.message.conversationId!==result.conversationId){
-   throw new Error('The server did not confirm that this exact message was saved.');
-  }
-  const message=remoteMessageFromRow(result.message);
-  if(!message)throw new Error('The server saved the message but returned an unreadable message.');
-  if(replyId)message.replyTo=replyId;
-  c.remoteConversationId=result.conversationId;c.remote=true;
-  c.messages=c.messages.filter(m=>m.id!==pendingId&&m.clientMessageId!==clientMessageId);
-  c.messages.push(message);
-  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
-  save();renderChats();if(current===c.id)renderMessages();
- }catch(error){
-  c.messages=c.messages.filter(m=>m.id!==pendingId);
-  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
-  save();renderChats();if(current===c.id)renderMessages();
-  if(!input.value.trim()){input.value=text;input.style.height='42px';updateComposerAction();}
-  console.error('V.ZON text send failed:',error);
-  toast(error.message||'Message could not be sent.');
- }
+ await sendPendingTextMessage(c,pending,true);
 }
 function updateReplyPreview(){let box=$('replyPreview');if(!box)return;box.hidden=!replyTarget;if(replyTarget){$('replyPreviewText').textContent=replyTarget.text||'Attachment';} }
 function beginReply(id){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;replyTarget={id:m.id,text:m.text||m.name||'Attachment'};updateReplyPreview();$('messageInput').focus();$('messageInput').dispatchEvent(new Event('input',{bubbles:true}));$('messageInput').scrollIntoView({block:'nearest',behavior:'smooth'})}
 function updateComposerAction(){let hasText=$('messageInput').value.trim().length>0,recording=!!recorder&&recorder.state!=='inactive',btn=$('sendBtn');btn.classList.toggle('is-send',hasText||recording);btn.classList.toggle('is-recording',recording);btn.innerHTML=hasText||recording?iconSvg('send'):iconSvg('mic');btn.setAttribute('aria-label',hasText?'Send message':recording?'Send voice message':'Record voice message');btn.title=hasText?'Send':recording?'Send voice message':'Record voice message'}
 $('cancelReply')?.addEventListener('click',()=>{replyTarget=null;updateReplyPreview()});$('messageInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){/* Enter inserts a newline on touch keyboards; use Send to send. */}});$('messageInput').addEventListener('input',e=>{e.target.style.height='42px';e.target.style.height=Math.min(e.target.scrollHeight,120)+'px';updateComposerAction();publishTyping()});
-function demoWav(){const rate=16000,duration=2.4,n=Math.floor(rate*duration),buffer=new ArrayBuffer(44+n*2),v=new DataView(buffer);const put=(o,str)=>{for(let i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i))};put(0,'RIFF');v.setUint32(4,36+n*2,true);put(8,'WAVE');put(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);put(36,'data');v.setUint32(40,n*2,true);for(let i=0;i<n;i++){let t=i/rate,env=Math.min(1,t*12,(duration-t)*10),f=180+65*Math.sin(2*Math.PI*.7*t),sample=(Math.sin(2*Math.PI*f*t)+.35*Math.sin(2*Math.PI*f*2.03*t))*0.22*env;v.setInt16(44+i*2,Math.max(-1,Math.min(1,sample))*32767,true)}let bytes=new Uint8Array(buffer),binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return 'data:audio/wav;base64,'+btoa(binary)}
-function addDemoVoice(){if(!current)return;let c=state.contacts.find(x=>x.id===current);if(!c)return;c.messages.push({id:rand(),from:'me',type:'voice',url:demoWav(),mime:'audio/wav',duration:'2s',demo:true,time:Date.now()});save();closeModal();renderMessages();renderChats();toast('Demo voice note added. This is a sample tone, not a real recording.')}
-$('attachBtn').onclick=()=>{modal(`<h3>Attach</h3><p>Choose what you want to share in this conversation.</p><div class="attach-sheet"><button class="attach-choice" id="pickPhotos">${iconSvg('image')}<strong>Photos & video</strong></button><button class="attach-choice" id="pickFiles">${iconSvg('file')}<strong>Document</strong></button><button class="attach-choice" id="demoVoice">${iconSvg('mic')}<strong>Demo voice note</strong></button></div><div class="modal-actions"><button class="secondary" id="closeAttach">Cancel</button></div>`);$('closeAttach').onclick=closeModal;$('pickPhotos').onclick=()=>{closeModal();$('fileInput').accept='image/*,video/*';$('fileInput').click()};$('pickFiles').onclick=()=>{closeModal();$('fileInput').accept='*/*';$('fileInput').click()};$('demoVoice').onclick=addDemoVoice};$('fileInput').onchange=async e=>{let f=e.target.files?.[0];if(!f||!current)return;let type=f.type.startsWith('image/')?'image':f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'voice':'file';try{let c=state.contacts.find(x=>x.id===current);if(!c)return;if(isRemoteUserContact(c)){if(f.size>1048576)throw new Error('Media must be 1 MB or smaller.');let blob,typeMime;if(type==='image'){let optimized=await optimizePhoto(f,1200,.78);blob=await (await fetch(optimized)).blob();typeMime='image/jpeg'}else{blob=f;typeMime=f.type||'application/octet-stream'}await uploadRemoteMedia(c,blob,f.name,typeMime,type)}else{if(f.size>8*1024*1024)throw new Error('Choose a file under 8 MB.');let url=type==='image'?await optimizePhoto(f,1200,.78):await fileData(f);c.messages.push({id:rand(),from:'me',type,url,name:f.name,mime:type==='image'?'image/jpeg':(f.type||'application/octet-stream'),size:f.size,time:Date.now()});save();renderMessages();renderChats();toast('Added to this local conversation.')}}catch(err){toast(err.message||'Could not send this file.')}e.target.value=''};
+$('attachBtn').onclick=()=>{modal(`<h3>Attach</h3><p>Choose what you want to share in this conversation.</p><div class="attach-sheet"><button class="attach-choice" id="pickPhotos">${iconSvg('image')}<strong>Photos & video</strong></button><button class="attach-choice" id="pickFiles">${iconSvg('file')}<strong>Document</strong></button></div><div class="modal-actions"><button class="secondary" id="closeAttach">Cancel</button></div>`);$('closeAttach').onclick=closeModal;$('pickPhotos').onclick=()=>{closeModal();$('fileInput').accept='image/*,video/*';$('fileInput').click()};$('pickFiles').onclick=()=>{closeModal();$('fileInput').accept='*/*';$('fileInput').click()};};$('fileInput').onchange=async e=>{let f=e.target.files?.[0];if(!f||!current)return;let type=f.type.startsWith('image/')?'image':f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'voice':'file';try{let c=state.contacts.find(x=>x.id===current);if(!c)return;if(isRemoteUserContact(c)){if(f.size>1048576)throw new Error('Media must be 1 MB or smaller.');let blob,typeMime;if(type==='image'){let optimized=await optimizePhoto(f,1200,.78);blob=await (await fetch(optimized)).blob();typeMime='image/jpeg'}else{blob=f;typeMime=f.type||'application/octet-stream'}await uploadRemoteMedia(c,blob,f.name,typeMime,type)}else{if(f.size>8*1024*1024)throw new Error('Choose a file under 8 MB.');let url=type==='image'?await optimizePhoto(f,1200,.78):await fileData(f);c.messages.push({id:rand(),from:'me',type,url,name:f.name,mime:type==='image'?'image/jpeg':(f.type||'application/octet-stream'),size:f.size,time:Date.now()});save();renderMessages();renderChats();toast('Added to this local conversation.')}}catch(err){toast(err.message||'Could not send this file.')}e.target.value=''};
 function sendSticker(st){if(!current)return;state.contacts.find(c=>c.id===current).messages.push({id:rand(),from:'me',type:'sticker',text:st.startsWith('data:image/')?'Custom sticker':st,stickerUrl:st.startsWith('data:image/')?st:'',time:Date.now()});save();closeModal();renderMessages();renderChats()}
 function openStickerTray(){modal(`<h3>Stickers</h3><p>Send a sticker or add your own image stickers.</p><div class="sticker-grid">${['❤️','😂','✨','🥹','👍','👀','🔥','🤍','🎉','🙌','🌙','💜','😎','🫶','☕'].map(s=>`<button class="sticker" data-sticker="${s}">${s}</button>`).join('')}${(state.customStickers||[]).map((s,i)=>`<button class="sticker custom-sticker-tile" data-custom-sticker="${i}"><img src="${s}" alt="Custom sticker"></button>`).join('')}</div><div class="sticker-add-row"><label class="secondary sticker-add" for="customStickerFile">＋ Add your sticker</label><input id="customStickerFile" type="file" accept="image/*" hidden></div><div class="modal-actions"><button class="secondary" id="closeStickers">Close</button></div>`);$('closeStickers').onclick=closeModal;$('modal').querySelectorAll('[data-sticker]').forEach(b=>b.onclick=()=>sendSticker(b.dataset.sticker));$('modal').querySelectorAll('[data-custom-sticker]').forEach(b=>b.onclick=()=>sendSticker(state.customStickers[Number(b.dataset.customSticker)]));$('customStickerFile').onchange=async e=>{let file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){toast('Choose an image file.');return}try{let bmp=await createImageBitmap(file),canvas=document.createElement('canvas'),scale=Math.min(1,512/Math.max(bmp.width,bmp.height));canvas.width=Math.round(bmp.width*scale);canvas.height=Math.round(bmp.height*scale);canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);let data=canvas.toDataURL('image/webp',.82);state.customStickers=state.customStickers||[];state.customStickers.push(data);save();openStickerTray()}catch(err){toast('Could not add that sticker image.')}}}
 $('stickerBtn').onclick=openStickerTray;
@@ -1312,14 +1606,10 @@ function toggleVoicePause(){if(!recorder)return;if(recorder.state==='recording')
 $('sendBtn').addEventListener('pointerdown',e=>{if(document.activeElement===$('messageInput'))e.preventDefault()},{passive:false});
 $('sendBtn').addEventListener('click',e=>{e.preventDefault();const input=$('messageInput');if(input.value.trim()){sendText();return}if(recordStartPromise)return;if(recorder&&recorder.state!=='inactive'){finishVoiceRecord(false);return}recordStartPromise=beginVoiceRecord().finally(()=>{recordStartPromise=null;updateComposerAction()});});
 $('recordCancel').onclick=()=>finishVoiceRecord(true);$('recordPause').onclick=toggleVoicePause;
-let activeCallId=null;
-function setCallMini(mini){const screen=$('callScreen');screen.classList.toggle('minimized',!!mini);$('callMiniToggle').textContent=mini?'↗':'−';$('callMiniToggle').setAttribute('aria-label',mini?'Expand call':'Minimize call');if(!mini){screen.style.removeProperty('left');screen.style.removeProperty('top');screen.style.removeProperty('right');screen.style.removeProperty('bottom')}}
-$('callMiniToggle').onclick=e=>{e.stopPropagation();setCallMini(!$('callScreen').classList.contains('minimized'))};
-(function installCallMiniDrag(){const screen=$('callScreen'),bar=$('callMiniBar'),app=$('app');let drag=null;bar.addEventListener('pointerdown',e=>{if(!screen.classList.contains('minimized')||e.target.closest('button')||e.button===2)return;const a=app.getBoundingClientRect(),r=screen.getBoundingClientRect();drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:r.left-a.left,top:r.top-a.top,moved:false};bar.setPointerCapture?.(e.pointerId);e.preventDefault()});bar.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const a=app.getBoundingClientRect(),maxX=a.width-screen.offsetWidth,maxY=a.height-screen.offsetHeight;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)drag.moved=true;screen.style.left=Math.max(6,Math.min(maxX-6,drag.left+dx))+'px';screen.style.top=Math.max(6,Math.min(maxY-6,drag.top+dy))+'px';screen.style.right='auto';screen.style.bottom='auto'});const stop=e=>{if(drag&&drag.id===e.pointerId)drag=null};bar.addEventListener('pointerup',stop);bar.addEventListener('pointercancel',stop)})();
-function startCall(kind){let c=state.contacts.find(x=>x.id===current);if(!c)return;setCallMini(false);$('callAvatar').className='avatar call-avatar '+(c.photo?'has-photo':'no-photo');$('callAvatar').innerHTML=c.photo?`<img src="${c.photo}" alt="">`:avatarFallbackMarkup(c);$('callName').textContent=c.name;$('callStatus').textContent=(kind==='video'?'Video':'Voice')+' call · simulated';$('callScreen').classList.add('show');activeCallId='call_'+rand();state.calls.unshift({id:activeCallId,contactId:c.id,name:c.name,kind,time:Date.now(),direction:'Outgoing',endedAt:null});save();renderCalls();renderChats()}function endCall(){if(activeCallId){let call=state.calls.find(x=>x.id===activeCallId);if(call&&!call.endedAt){call.endedAt=Date.now();call.duration=Math.max(0,Math.floor((call.endedAt-call.time)/1000));save();renderCalls();renderChats()}activeCallId=null}$('callScreen').classList.remove('show','minimized')} $('voiceCallBtn').onclick=()=>startCall('voice');$('videoCallBtn').onclick=()=>startCall('video');$('hangupBtn').onclick=endCall;$('muteBtn').onclick=e=>{let b=e.currentTarget,muted=b.dataset.muted!=='true';b.dataset.muted=String(muted);b.innerHTML=iconSvg(muted?'micOff':'mic');b.setAttribute('aria-label',muted?'Unmute':'Mute')};$('speakerBtn').onclick=e=>{let b=e.currentTarget,off=b.dataset.off!=='true';b.dataset.off=String(off);b.innerHTML=iconSvg(off?'speakerOff':'speaker');b.setAttribute('aria-label',off?'Turn speaker on':'Turn speaker off')};
+function startCall(){toast('Voice and video calls are not connected yet. No call was placed.')}
+function endCall(){$('callScreen').classList.remove('show','minimized')}
+$('voiceCallBtn').onclick=()=>startCall('voice');$('videoCallBtn').onclick=()=>startCall('video');$('hangupBtn').onclick=endCall;
 if(window.matchMedia){let mq=matchMedia('(prefers-color-scheme: light)');mq.addEventListener?.('change',()=>{if(state.appearance==='system')theme()})}
-$('pinBtn').onclick=()=>{modal(`<h3>Set local demo PIN</h3><p>This only simulates a local app lock. It does not encrypt data.</p><input class="field" id="pinInput" type="password" inputmode="numeric" maxlength="12" placeholder="Choose a PIN"><div class="modal-actions"><button class="secondary" id="cancelPin">Cancel</button><button class="primary" id="savePin">Save PIN</button></div>`);$('cancelPin').onclick=closeModal;$('savePin').onclick=()=>{let pin=$('pinInput').value;if(pin.length<4){toast('Use at least 4 digits.');return}if(state.pin){confirmAction({title:'Change your demo PIN?',message:'Your existing local demo PIN will be replaced. This does not change encryption or secure your stored data.',confirmText:'Change PIN',onConfirm:()=>{state.pin=pin;save();toast('Demo PIN changed on this device.')}});return}confirmAction({title:'Save this demo PIN?',message:'This PIN is stored locally in this prototype and is not an encryption key.',confirmText:'Save PIN',onConfirm:()=>{state.pin=pin;save();toast('Demo PIN saved on this device.')}})}};
-$('recoveryBtn').onclick=()=>{if(!state.pin){toast('Set a demo PIN first.');return}modal(`<h3>Verify your PIN</h3><p>Demo-only check before showing your recovery phrase.</p><input class="field" id="verifyPin" type="password" inputmode="numeric" placeholder="Your PIN"><div class="modal-actions"><button class="secondary" id="cancelVerify">Cancel</button><button class="primary" id="verify">Continue</button></div>`);$('cancelVerify').onclick=closeModal;$('verify').onclick=()=>{if($('verifyPin').value!==state.pin){toast('Incorrect PIN.');return}modal(`<h3>Demo recovery phrase</h3><p>Not a real recovery credential. Do not reuse this phrase anywhere.</p><div class="card">${esc(state.recovery)}</div><div class="modal-actions"><button class="primary" id="closeRecovery">Close</button></div>`);$('closeRecovery').onclick=closeModal}};
 $('inviteBtn').onclick=()=>openQr('share');$('qrPeopleBtn').onclick=()=>openQr('share');
 let qrStream=null,qrFrameHandle=0,qrDetector=null;
 function profileQrPayload(){return 'vzon://user/'+encodeURIComponent(state.profile.handle)+'?name='+encodeURIComponent(state.profile.name)+'&id='+encodeURIComponent(state.profile.id)}
