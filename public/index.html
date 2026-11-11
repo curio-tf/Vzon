@@ -1093,20 +1093,20 @@ function renderMessageMarkup(m,c){
  else if(m.type==='sticker')body=m.stickerUrl?'<img class="custom-sticker-image" src="'+esc(m.stickerUrl)+'" alt="Sticker">':'<span style="font-size:34px">'+esc(m.text||'')+'</span>';
  else if(m.type==='image'||String(m.mime||'').startsWith('image/')){
   body=m.url?'<button class="photo-open" type="button" data-full-image="'+esc(m.url)+'" aria-label="Open photo full screen"><img src="'+esc(m.url)+'" alt="Photo" loading="eager"></button>':
-   '<div class="media-placeholder photo-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Photo unavailable · Tap to retry</button>':'<span class="photo-loading">Downloading photo…</span>')+'</div>';
+   '<div class="media-placeholder photo-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Photo unavailable · Tap to retry</button>':(m.mediaId?'<span class="photo-loading">Downloading photo…</span>':'<span class="photo-loading">Photo unavailable</span>'))+'</div>';
  }else if(m.type==='video'||String(m.mime||'').startsWith('video/')){
   body=m.url?'<video class="chat-video" controls playsinline preload="metadata" src="'+esc(m.url)+'"></video>':
-   '<div class="media-placeholder video-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Video unavailable · Tap to retry</button>':'<span class="photo-loading">Downloading video…</span>')+'</div>';
+   '<div class="media-placeholder video-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Video unavailable · Tap to retry</button>':(m.mediaId?'<span class="photo-loading">Downloading video…</span>':'<span class="photo-loading">Video unavailable</span>'))+'</div>';
  }else if(isVoice){
   if(m.mediaId&&!m.url){
-   body='<div class="voice-loading" aria-live="polite">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Voice unavailable · Tap to retry</button>':'<span>Downloading voice message…</span>')+
+   body='<div class="voice-loading" aria-live="polite">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Voice unavailable · Tap to retry</button>':(m.mediaId?'<span>Downloading voice message…</span>':'<span>Voice message unavailable</span>'))+
     '<span class="voice-pending-duration">'+esc(formatVoiceDuration(m.duration))+'</span>'+(m.size?'<small class="voice-size">'+esc(formatMediaSize(m.size))+'</small>':'')+'</div>';
   }else{
    body='<div class="voice-player" data-voice-player><button type="button" data-play aria-label="Play voice message">▶</button><div class="voice-track"><input data-progress type="range" min="0" max="1000" value="0" aria-label="Seek voice message"><div class="voice-times"><span data-elapsed>0:00</span><span data-duration>'+esc(formatVoiceDuration(m.duration))+'</span></div><small class="voice-size" data-file-size>'+esc(formatMediaSize(m.size))+'</small><small class="voice-status" data-audio-status aria-live="polite"></small></div><button type="button" data-speed aria-label="Playback speed">1×</button><audio preload="metadata" src="'+esc(m.url||'')+'"></audio><small class="voice-error" data-audio-error hidden>Audio cannot be played on this device.</small></div>';
   }
  }else if(m.type==='file'){
   body=m.url?'<a href="'+esc(m.url)+'" download="'+esc(m.name||'download')+'" class="attachment-link">'+iconSvg('file')+' '+esc(m.name||'Attachment')+' · Download</a>':
-   '<div class="media-placeholder file-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Attachment unavailable · Tap to retry</button>':'<span class="photo-loading">Downloading attachment…</span>')+'</div>';
+   '<div class="media-placeholder file-unavailable">'+(m.mediaError?'<button type="button" class="photo-retry" data-retry-media="'+esc(m.id)+'">Attachment unavailable · Tap to retry</button>':(m.mediaId?'<span class="photo-loading">Downloading attachment…</span>':'<span class="photo-loading">Attachment unavailable</span>'))+'</div>';
  }else body='<span class="attachment-link">'+iconSvg('file')+' '+esc(m.name||'Attachment')+'</span>';
  const original=m.replyTo?c.messages.find(x=>String(x.id)===String(m.replyTo)):null;
  const reply=original?'<button class="reply-quote" type="button" data-jump-reply="'+esc(m.replyTo)+'"><strong>↩ '+(original.from==='me'?'You':esc(c.name))+'</strong><span>'+esc(original.text||original.name||'Attachment')+'</span></button>':'';
@@ -1182,8 +1182,8 @@ function renderMessages(){
   seen.add(id);
   let node=existing.get(id);
   if(node&&messageContentChanged(node,message)){
-   const replacement=createMessageNode(message,c);
-   node.replaceWith(replacement);node=replacement;existing.set(id,node);
+   const previousNode=node,replacement=createMessageNode(message,c);
+   node.replaceWith(replacement);node=replacement;if(cursor===previousNode)cursor=replacement;existing.set(id,node);
   }else if(!node){
    node=createMessageNode(message,c);
    host.insertBefore(node,cursor);
