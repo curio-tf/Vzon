@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { decodeMediaReference } from "../src/media-reference.js";
+import { decodeMediaReference } from "../src/media-reference.mjs";
 
 const mediaId = "123e4567-e89b-12d3-a456-426614174000";
 
