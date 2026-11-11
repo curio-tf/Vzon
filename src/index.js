@@ -129,6 +129,19 @@ async function getAuthenticatedSession(request, env) {
   return session;
 }
 
+async function notifyConversationMessage(env, conversationId, senderId, messageId) {
+  try {
+    const room = env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(conversationId));
+    await room.fetch(new Request("https://vzon-chat-room.internal/message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ senderId, messageId })
+    }));
+  } catch (error) {
+    console.warn("Live message notification unavailable; inbox sync will recover it.", error);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1013,6 +1026,7 @@ export default {
           return json({ error: "Message ID was already used for a different message." }, 409);
         }
 
+        await notifyConversationMessage(env, conversationId, session.userId, saved.id);
         return json({
           success: true,
           conversationId,
@@ -1264,6 +1278,7 @@ export default {
         }
 
         const inserted = Number(insertResult?.meta?.changes || 0) > 0;
+        if (inserted) await notifyConversationMessage(env, conversationId, session.userId, saved.id);
         return json({ message: saved, duplicate: !inserted }, inserted ? 201 : 200);
       } catch (error) {
         return json({ error: "Could not save message." }, 500);
@@ -1337,6 +1352,25 @@ export class ChatRoom extends DurableObject {
       return Response.json({ ticket }, {
         headers: { "Cache-Control": "no-store" }
       });
+    }
+
+    if (url.pathname === "/message" && request.method === "POST") {
+      try {
+        const payload = await request.json();
+        if (typeof payload?.senderId !== "string" || typeof payload?.messageId !== "string") {
+          return new Response("Invalid message event", { status: 400 });
+        }
+        const event = JSON.stringify({ type: "message", messageId: payload.messageId });
+        for (const socket of this.ctx.getWebSockets()) {
+          const attachment = socket.deserializeAttachment();
+          if (attachment?.userId && attachment.userId !== payload.senderId && socket.readyState === WebSocket.OPEN) {
+            try { socket.send(event); } catch (_) {}
+          }
+        }
+        return Response.json({ success: true });
+      } catch (_) {
+        return new Response("Invalid message event", { status: 400 });
+      }
     }
 
     if (url.pathname === "/receipt" && request.method === "POST") {
