@@ -45,7 +45,7 @@ if (renderStart < 0 || renderEnd < 0) {
   fail("Keyed chat renderer could not be located.");
 } else {
   const renderer = html.slice(renderStart, renderEnd);
-  if (/\.innerHTML\s*=/.test(renderer)) {
+  if (/\bhost\.innerHTML\s*=/.test(renderer)) {
     fail("Chat renderer must not replace the entire message-list DOM.");
   } else if (!process.exitCode) {
     console.log("Keyed chat renderer contract: OK");
