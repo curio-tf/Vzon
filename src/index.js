@@ -1,5 +1,6 @@
 
 import { DurableObject } from "cloudflare:workers";
+import { decodeMediaReference } from "./media-reference.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1044,17 +1045,70 @@ export default {
       try {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
-        const media = await env.DB.prepare(
-          `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
-           FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
+        const mediaId = mediaDownloadRoute[1];
+        const loadAuthorizedMedia = () => env.DB.prepare(
+          `SELECT m.file_name AS fileName, m.mime_type AS mimeType,
+                  m.data_base64 AS dataBase64, m.byte_size AS byteSize
+           FROM media_attachments m
+           JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
            WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
-        ).bind(mediaDownloadRoute[1], session.userId).first();
+        ).bind(mediaId, session.userId).first();
+
+        let media = await loadAuthorizedMedia();
+        if (!media) {
+          // Compatibility repair for older sends that uploaded an attachment
+          // to one direct-conversation ID, then retried the message under a
+          // newly resolved ID. Access is granted only when this exact media ID
+          // is referenced by a message from its owner in a conversation the
+          // requester belongs to. The attachment is then rebound to that
+          // verified conversation so later downloads use the normal check.
+          const attachment = await env.DB.prepare(
+            "SELECT owner_id AS ownerId FROM media_attachments WHERE id = ? LIMIT 1"
+          ).bind(mediaId).first();
+          if (!attachment?.ownerId) return json({ error: "Media not found." }, 404);
+
+          const references = await env.DB.prepare(
+            `SELECT msg.conversation_id AS conversationId,
+                    msg.encrypted_content AS encryptedContent
+             FROM messages msg
+             JOIN conversation_members requester
+               ON requester.conversation_id = msg.conversation_id
+              AND requester.user_id = ?
+             JOIN conversation_members sender
+               ON sender.conversation_id = msg.conversation_id
+              AND sender.user_id = msg.sender_id
+             WHERE msg.sender_id = ?
+               AND (msg.encrypted_content LIKE 'vzon-plain-v1:%'
+                    OR msg.encrypted_content LIKE 'vzon-media-v1:%')
+             ORDER BY msg.created_at DESC
+             LIMIT 2000`
+          ).bind(session.userId, attachment.ownerId).all();
+
+          let verifiedConversationId = null;
+          for (const row of references.results || []) {
+            const reference = decodeMediaReference(row.encryptedContent);
+            if (reference?.mediaId === mediaId) {
+              verifiedConversationId = row.conversationId;
+              break;
+            }
+          }
+          if (!verifiedConversationId) return json({ error: "Media not found." }, 404);
+
+          await env.DB.prepare(
+            "UPDATE media_attachments SET conversation_id = ? WHERE id = ? AND owner_id = ?"
+          ).bind(verifiedConversationId, mediaId, attachment.ownerId).run();
+          media = await loadAuthorizedMedia();
+        }
         if (!media) return json({ error: "Media not found." }, 404);
+
         const encoded = String(media.dataBase64 || "");
         if (!encoded || encoded.length > 1400000) return json({ error: "Stored media is empty or invalid." }, 500);
         const binary = atob(encoded);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        if (bytes.byteLength !== Number(media.byteSize)) {
+          return json({ error: "Stored media size does not match its metadata." }, 500);
+        }
         const safeName = String(media.fileName || "attachment").replace(/[\r\n"\\]/g, "_").slice(0, 160);
         return new Response(bytes, {
           status: 200,
