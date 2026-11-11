@@ -235,7 +235,7 @@ export default {
                  AND julianday(s.expires_at) > julianday('now')
                  AND julianday(s.last_used_at) >= julianday('now', '-15 seconds')
              ) AS isOnline,
-             (SELECT MAX(s.last_used_at) FROM sessions s WHERE s.user_id = users.id AND s.revoked_at IS NULL AND julianday(s.expires_at) > julianday('now')) AS lastSeenAt
+             (SELECT MAX(s.last_used_at) FROM sessions s WHERE s.user_id = users.id) AS lastSeenAt
            FROM users
            WHERE username LIKE ? ESCAPE '\\'
               OR COALESCE(display_name, '') LIKE ? ESCAPE '\\'
@@ -309,7 +309,7 @@ export default {
                  AND julianday(s.expires_at) > julianday('now')
                  AND julianday(s.last_used_at) >= julianday('now', '-15 seconds')
              ) AS isOnline,
-             (SELECT MAX(s.last_used_at) FROM sessions s WHERE s.user_id = users.id AND s.revoked_at IS NULL AND julianday(s.expires_at) > julianday('now')) AS lastSeenAt
+             (SELECT MAX(s.last_used_at) FROM sessions s WHERE s.user_id = users.id) AS lastSeenAt
            FROM users
            WHERE (? <> '' AND id = ?) OR (? <> '' AND username = ?)
            LIMIT 1`
@@ -778,7 +778,7 @@ export default {
                   u.id AS memberId, u.username AS memberUsername,
                   u.display_name AS memberDisplayName, u.about AS memberAbout, u.avatar_data_url AS memberPhoto,
                   EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND julianday(s.expires_at) > julianday('now') AND julianday(s.last_used_at) >= julianday('now', '-15 seconds')) AS memberOnline,
-                  (SELECT MAX(s.last_used_at) FROM sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND julianday(s.expires_at) > julianday('now')) AS memberLastSeenAt,
+                  (SELECT MAX(s.last_used_at) FROM sessions s WHERE s.user_id = u.id) AS memberLastSeenAt,
                   member.role AS memberRole
            FROM conversations c
            JOIN conversation_members self
