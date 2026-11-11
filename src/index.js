@@ -157,6 +157,23 @@ async function getDirectConversationMembership(env, conversationId, userId) {
   ).bind(userId, conversationId).first();
 }
 
+function parseMessageCursor(value, allowTimestampOnly = false) {
+  if (!value) return null;
+  if (typeof value !== "string" || value.length > 160) return undefined;
+  const splitAt = value.indexOf("|");
+  if (splitAt < 0) {
+    return allowTimestampOnly && value.length <= 40
+      ? { createdAt: value, id: null }
+      : undefined;
+  }
+  const createdAt = value.slice(0, splitAt);
+  const id = value.slice(splitAt + 1);
+  if (!createdAt || createdAt.length > 60 || !id || id.length > 80 || id.includes("|")) {
+    return undefined;
+  }
+  return { createdAt, id };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -844,8 +861,10 @@ export default {
         if (!session) return json({ error: "Authentication required." }, 401);
         const rawLimit = Number(url.searchParams.get("limit") || 100);
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 100;
-        const result = await env.DB.prepare(
-          `SELECT m.id, m.conversation_id AS conversationId,
+        const after = parseMessageCursor(url.searchParams.get("after"), false);
+        if (after === undefined) return json({ error: "Invalid inbox cursor." }, 400);
+
+        const columns = `SELECT m.id, m.conversation_id AS conversationId,
                   m.sender_id AS senderId,
                   m.client_message_id AS clientMessageId,
                   m.encrypted_content AS encryptedContent,
@@ -870,12 +889,32 @@ export default {
                AND sender_member.user_id = m.sender_id
            )
              AND (SELECT COUNT(*) FROM conversation_members direct_members
-                  WHERE direct_members.conversation_id = c.id) = 2
-           ORDER BY m.created_at DESC, m.id DESC
-           LIMIT ?`
-        ).bind(session.userId, session.userId, limit).all();
-        const rows = result.results || [];
-        return json({ currentUserId: session.userId, messages: rows });
+                  WHERE direct_members.conversation_id = c.id) = 2`;
+        let result;
+        let rows;
+        if (after) {
+          result = await env.DB.prepare(
+            columns + ` AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
+                        ORDER BY m.created_at ASC, m.id ASC LIMIT ?`
+          ).bind(session.userId, session.userId, after.createdAt, after.createdAt, after.id, limit).all();
+          rows = result.results || [];
+        } else {
+          result = await env.DB.prepare(
+            columns + ` ORDER BY m.created_at DESC, m.id DESC LIMIT ?`
+          ).bind(session.userId, session.userId, limit).all();
+          rows = (result.results || []).reverse();
+        }
+        const oldest = rows[0];
+        const newest = rows[rows.length - 1];
+        const cursorFor = row => row ? String(row.createdAt) + "|" + String(row.id) : null;
+        return json({
+          currentUserId: session.userId,
+          messages: rows,
+          latestCursor: cursorFor(newest),
+          nextCursor: after ? null : cursorFor(oldest),
+          hasMoreAfter: !!after && rows.length === limit,
+          hasMoreBefore: !after && rows.length === limit
+        });
       } catch (error) {
         console.error("Inbox retrieval failed:", error);
         return json({ error: "Could not load the message inbox." }, 500);
@@ -1211,16 +1250,12 @@ export default {
 
         const rawLimit = Number(url.searchParams.get("limit") || 50);
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
-        const before = url.searchParams.get("before");
-        if (before && (
-          before.length > 160 ||
-          (before.includes("|")
-            ? (!before.slice(0, before.indexOf("|")) || !before.slice(before.indexOf("|") + 1) || before.slice(before.indexOf("|") + 1).length > 80)
-            : before.length > 40)
-        )) {
+        const before = parseMessageCursor(url.searchParams.get("before"), true);
+        const after = parseMessageCursor(url.searchParams.get("after"), false);
+        if (before === undefined || after === undefined || (before && after)) {
           return json({ error: "Invalid message cursor." }, 400);
         }
-        let result;
+
         const columns = `SELECT id, sender_id AS senderId,
                                 client_message_id AS clientMessageId,
                                 encrypted_content AS encryptedContent,
@@ -1228,30 +1263,34 @@ export default {
                                 created_at AS createdAt
                          FROM messages
                          WHERE conversation_id = ?`;
-        if (before && before.length <= 160 && before.includes("|")) {
-          const splitAt = before.indexOf("|");
-          const beforeTime = before.slice(0, splitAt);
-          const beforeId = before.slice(splitAt + 1);
-          if (!beforeTime || !beforeId || beforeId.length > 80) {
-            return json({ error: "Invalid message cursor." }, 400);
-          }
+        let result;
+        let rows;
+        if (after) {
+          result = await env.DB.prepare(
+            columns + ` AND (created_at > ? OR (created_at = ? AND id > ?))
+                        ORDER BY created_at ASC, id ASC LIMIT ?`
+          ).bind(conversationId, after.createdAt, after.createdAt, after.id, limit).all();
+          rows = result.results || [];
+        } else if (before?.id) {
           result = await env.DB.prepare(
             columns + ` AND (created_at < ? OR (created_at = ? AND id < ?))
                         ORDER BY created_at DESC, id DESC LIMIT ?`
-          ).bind(conversationId, beforeTime, beforeTime, beforeId, limit).all();
-        } else if (before && before.length <= 40) {
+          ).bind(conversationId, before.createdAt, before.createdAt, before.id, limit).all();
+          rows = (result.results || []).reverse();
+        } else if (before) {
           // Backward compatibility for timestamp-only cursors.
           result = await env.DB.prepare(
             columns + ` AND created_at < ?
                         ORDER BY created_at DESC, id DESC LIMIT ?`
-          ).bind(conversationId, before, limit).all();
+          ).bind(conversationId, before.createdAt, limit).all();
+          rows = (result.results || []).reverse();
         } else {
           result = await env.DB.prepare(
             columns + ` ORDER BY created_at DESC, id DESC LIMIT ?`
           ).bind(conversationId, limit).all();
+          rows = (result.results || []).reverse();
         }
 
-        const rows = (result.results || []).reverse();
         if (rows.length) {
           try {
             const ids = rows.map(row => row.id);
@@ -1268,13 +1307,19 @@ export default {
               }
             }
           } catch (error) {
-            // Keep message delivery working while the receipt migration is being applied.
             console.warn("Message receipt columns are not available yet.");
           }
         }
         const oldest = rows[0];
-        const nextCursor = oldest ? oldest.createdAt + "|" + oldest.id : null;
-        return json({ messages: rows, nextCursor });
+        const newest = rows[rows.length - 1];
+        const cursorFor = row => row ? String(row.createdAt) + "|" + String(row.id) : null;
+        return json({
+          messages: rows,
+          nextCursor: after ? null : cursorFor(oldest),
+          latestCursor: cursorFor(newest),
+          hasMoreBefore: !after && rows.length === limit,
+          hasMoreAfter: !!after && rows.length === limit
+        });
       } catch (error) {
         return json({ error: "Could not load messages." }, 500);
       }
