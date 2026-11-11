@@ -820,27 +820,55 @@ function decodeRemoteText(value){if(typeof value!=='string'||!value.startsWith(R
 async function chatApi(path,options={}){if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');const headers={...(options.headers||{}),Authorization:'Bearer '+authToken};if(options.body)headers['Content-Type']='application/json';const response=await fetch(path,{...options,cache:'no-store',headers});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}return data}
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
 function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}return {...base,type:'text',text:decoded}}
+let mediaCacheDbPromise=null;
+function openMediaCache(){
+ if(!('indexedDB' in window))return Promise.resolve(null);
+ if(mediaCacheDbPromise)return mediaCacheDbPromise;
+ mediaCacheDbPromise=new Promise((resolve,reject)=>{
+  const request=indexedDB.open('vzon-media-cache-v1',1);
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('attachments'))db.createObjectStore('attachments',{keyPath:'id'})};
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error||new Error('Media cache unavailable.'));
+ });
+ return mediaCacheDbPromise;
+}
+async function readCachedMedia(id){
+ const db=await openMediaCache();if(!db)return null;
+ return new Promise((resolve,reject)=>{const tx=db.transaction('attachments','readonly'),request=tx.objectStore('attachments').get(String(id));request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error||new Error('Media cache read failed.'))});
+}
+async function writeCachedMedia(id,blob,mime,fileName){
+ const db=await openMediaCache();if(!db)return;
+ return new Promise((resolve,reject)=>{const tx=db.transaction('attachments','readwrite');tx.objectStore('attachments').put({id:String(id),blob,mime,fileName,size:blob.size,savedAt:Date.now()});tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error||new Error('Media cache write failed.'));tx.onabort=()=>reject(tx.error||new Error('Media cache write aborted.'))});
+}
+function applyLoadedMedia(message,blob,mime,fileName){
+ message.url=URL.createObjectURL(blob);
+ message.name=fileName||message.name||'Attachment';message.mime=mime;message.size=blob.size;message.mediaError='';
+ if(mime.startsWith('image/'))message.type='image';else if(mime.startsWith('audio/'))message.type='voice';else if(mime.startsWith('video/'))message.type='video';
+ return message;
+}
 async function loadRemoteMedia(message,force=false){
  if(!message?.mediaId||message.url)return message;
  if(message.mediaLoading)return message.mediaLoading;
  if(message.mediaAttempted&&!force)return message;
  message.mediaAttempted=true;message.mediaError='';
  message.mediaLoading=(async()=>{
+  const cached=await readCachedMedia(message.mediaId).catch(()=>null);
+  if(cached?.blob?.size){
+   const mime=String(cached.mime||message.mime||cached.blob.type||'application/octet-stream').toLowerCase();
+   return applyLoadedMedia(message,cached.blob,mime,cached.fileName);
+  }
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
-  let response;
   try{
-   response=await fetch('/api/media/'+encodeURIComponent(message.mediaId),{method:'GET',cache:'no-store',headers:{Authorization:'Bearer '+authToken},signal:controller.signal});
+   const response=await fetch('/api/media/'+encodeURIComponent(message.mediaId),{method:'GET',cache:'no-store',headers:{Authorization:'Bearer '+authToken},signal:controller.signal});
    if(!response.ok){let detail={};try{detail=await response.json()}catch(_){}throw new Error(detail.error||'Media download failed ('+response.status+').')}
    const blob=await response.blob();
    if(!blob.size)throw new Error('The server returned an empty attachment.');
    if(blob.size>1048576)throw new Error('The attachment exceeds the 1 MB limit.');
    const mime=String(response.headers.get('Content-Type')||message.mime||blob.type||'application/octet-stream').split(';')[0].toLowerCase();
    if(!/^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i.test(mime))throw new Error('The server returned an unsupported media type.');
-   message.url=URL.createObjectURL(new Blob([blob],{type:mime}));
-   message.name=decodeURIComponent(response.headers.get('X-Vzon-File-Name')||message.name||'Attachment');
-   message.mime=mime;message.size=blob.size;message.mediaError='';
-   if(mime.startsWith('image/'))message.type='image';else if(mime.startsWith('audio/'))message.type='voice';else if(mime.startsWith('video/'))message.type='video';
-   return message;
+   let fileName=message.name||'Attachment';try{fileName=decodeURIComponent(response.headers.get('X-Vzon-File-Name')||fileName)}catch(_){}
+   writeCachedMedia(message.mediaId,blob,mime,fileName).catch(error=>console.warn('Local media cache unavailable:',error));
+   return applyLoadedMedia(message,blob,mime,fileName);
   }catch(error){if(error.name==='AbortError')throw new Error('Media download timed out. Tap to retry.');throw error}
   finally{clearTimeout(timeout)}
  })();
@@ -1144,7 +1172,7 @@ function editProfile(){
 }
 function fileData(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function optimizePhoto(file,maxSide=2048,quality=.92){return new Promise((resolve,reject)=>{let reader=new FileReader();reader.onerror=reject;reader.onload=()=>{let img=new Image();img.onerror=reject;img.onload=()=>{let scale=Math.min(1,maxSide/Math.max(img.width,img.height)),w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale)),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;let ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,w,h);resolve(canvas.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
-async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';let conversationId=await ensureRemoteConversation(c),uploaded;try{uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};const clientMessageId=rand();let sent;try{sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=URL.createObjectURL(blob);message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages();renderChats();toast('Media sent.');}
+async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';let conversationId=await ensureRemoteConversation(c),uploaded;try{uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};const clientMessageId=rand();let sent;try{sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=URL.createObjectURL(blob);message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;writeCachedMedia(message.mediaId,blob,mimeType,fileName).catch(error=>console.warn('Local media cache unavailable:',error));c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages();renderChats();toast('Media sent.');}
 async function resolveRemoteUserContact(c){
  if(!c||c.isGroup)return false;
  if(isRemoteUserContact(c))return true;
@@ -1554,6 +1582,9 @@ function init(){installIcons();theme();document.documentElement.classList.toggle
 .photo-loading{font-size:12px;color:var(--muted)}
 
 .voice-loading{font-size:12px;color:var(--muted);padding:5px 2px}
+
+/* Instant, stable chat positioning: scroll only when explicitly requested. */
+.messages{scroll-behavior:auto!important;overflow-anchor:none!important}
 </style>
 
 </body></html>
