@@ -1036,8 +1036,28 @@ export default {
            WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
         ).bind(mediaDownloadRoute[1], session.userId).first();
         if (!media) return json({ error: "Media not found." }, 404);
-        return json({ media });
-      } catch (error) { return json({ error: "Could not download media." }, 500); }
+        const encoded = String(media.dataBase64 || "");
+        if (!encoded || encoded.length > 1400000) return json({ error: "Stored media is empty or invalid." }, 500);
+        const binary = atob(encoded);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const safeName = String(media.fileName || "attachment").replace(/[\r\n"\\]/g, "_").slice(0, 160);
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            ...corsHeaders,
+            "Content-Type": String(media.mimeType || "application/octet-stream"),
+            "Content-Length": String(bytes.byteLength),
+            "Content-Disposition": "inline; filename=\"" + safeName + "\"",
+            "X-Vzon-File-Name": encodeURIComponent(safeName),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff"
+          }
+        });
+      } catch (error) {
+        console.error("Media download failed:", error);
+        return json({ error: "Could not download media." }, 500);
+      }
     }
 
     const messageRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages$/i);
