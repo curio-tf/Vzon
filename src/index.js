@@ -1061,7 +1061,6 @@ export default {
           headers: {
             ...corsHeaders,
             "Content-Type": String(media.mimeType || "application/octet-stream"),
-            "Content-Length": String(bytes.byteLength),
             "Content-Disposition": "inline; filename=\"" + safeName + "\"",
             "X-Vzon-File-Name": encodeURIComponent(safeName),
             "Cache-Control": "private, no-store",
