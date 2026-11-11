@@ -580,6 +580,11 @@ html.theme-switching *,html.theme-switching *:before,html.theme-switching *:afte
 #messages .voice-error{display:block;color:var(--danger);font-size:10px}
 #messages .attachment-link{display:flex;align-items:center;gap:8px;min-height:42px;overflow-wrap:anywhere;color:inherit;text-decoration:none}
 
+
+#messages .message-send-status{border:0;background:transparent;color:var(--muted);font-size:10px;padding:0 0 0 5px;min-height:18px;line-height:1.2;text-decoration:underline;text-underline-offset:2px}
+#messages .message-send-status:disabled{text-decoration:none;opacity:.8}
+#messages .attachment-link{min-height:54px}
+
 </style><style>.call-row-actions{display:flex;gap:4px;align-items:center}.call-row-actions button{width:34px;height:34px;border-radius:10px;background:var(--surface2);display:grid;place-items:center}.call-row-actions svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.call-contact-results{max-height:55vh;overflow:auto}.call-contact-results .row{padding:9px 3px}.modalback.opening .modal{transform:translateY(16px) scale(.97);opacity:0}.modalback.show .modal{animation:modalEntrance .26s cubic-bezier(.18,1.2,.35,1)}@keyframes modalEntrance{from{transform:translateY(16px) scale(.97);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}.chat-action-menu.show{animation:popoverSpring .22s cubic-bezier(.16,1.3,.3,1)}.message-popover.show{animation:popoverSpring .24s cubic-bezier(.16,1.3,.3,1)}.message-popover .action-float{width:max-content;min-width:150px;max-width:220px}.message-popover .reaction-float{width:max-content;max-width:calc(100vw - 24px)}.message-search-result{border-bottom:1px solid var(--line);border-radius:10px}.message-search-result .rowmain small{white-space:normal;overflow-wrap:anywhere}</style>
 
 
@@ -870,7 +875,7 @@ async function chatApi(path,options={}){
  }
 }
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
-function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';if(type==='file'&&mime.startsWith('video/'))type='video';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}return {...base,type:'text',text:decoded}}
+function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,conversationId:String(row.conversationId||''),serverCreatedAt:String(row.createdAt||''),from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';if(type==='file'&&mime.startsWith('video/'))type='video';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}return {...base,type:'text',text:decoded}}
 let mediaCacheDbPromise=null;
 function openMediaCache(){
  if(!('indexedDB' in window))return Promise.resolve(null);
@@ -934,8 +939,12 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
   try{data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
   catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
   const remote=(Array.isArray(data.messages)?data.messages:[]).map(remoteMessageFromRow).filter(Boolean);
-  const byId=new Map((c.messages||[]).map(m=>[String(m.id),m]));let changed=false;
+  const byId=new Map((c.messages||[]).map(m=>[String(m.id),m]));
+  const pendingByClient=new Map((c.messages||[]).filter(m=>m.pending&&m.clientMessageId).map(m=>[String(m.clientMessageId),m]));
+  let changed=false;
   for(const message of remote){
+   const clientKey=String(message.clientMessageId||''),pending=pendingByClient.get(clientKey);
+   if(pending){byId.delete(String(pending.id));if(!message.replyTo)message.replyTo=pending.replyTo;pendingByClient.delete(clientKey);changed=true;}
    const key=String(message.id),existing=byId.get(key);
    if(!existing){byId.set(key,message);changed=true;continue}
    const merged={...existing,...message,url:existing.url||message.url,reactions:existing.reactions||message.reactions,replyTo:existing.replyTo||message.replyTo,mediaError:existing.url?'':(existing.mediaError||''),mediaAttempted:!!existing.mediaAttempted,mediaRetryAfter:Number(existing.mediaRetryAfter)||0,mediaFailureCount:Number(existing.mediaFailureCount)||0};
@@ -1066,7 +1075,16 @@ async function syncRemoteConversations(){
    if(!message)continue;
    const contact=target.contact;
    if(!Array.isArray(contact.messages))contact.messages=[];
-   const existingIndex=contact.messages.findIndex(item=>String(item.id)===String(message.id));
+   let existingIndex=contact.messages.findIndex(item=>String(item.id)===String(message.id));
+   const clientIndex=message.clientMessageId?contact.messages.findIndex(item=>String(item.clientMessageId||'')===String(message.clientMessageId)): -1;
+   if(existingIndex<0&&clientIndex>=0){
+    const existingClient=contact.messages[clientIndex];
+    if(existingClient.pending){
+     if(!message.replyTo)message.replyTo=existingClient.replyTo;
+     contact.messages.splice(clientIndex,1);
+     inboxMessagesChanged=true;
+    }else existingIndex=clientIndex;
+   }
    if(existingIndex<0){
     contact.messages.push(message);
     inboxMessagesChanged=true;
