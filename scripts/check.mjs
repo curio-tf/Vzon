@@ -45,7 +45,7 @@ if (renderStart < 0 || renderEnd < 0) {
   fail("Keyed chat renderer could not be located.");
 } else {
   const renderer = html.slice(renderStart, renderEnd);
-  if (/\\.innerHTML\\s*=/.test(renderer)) {
+  if (/\.innerHTML\s*=/.test(renderer)) {
     fail("Chat renderer must not replace the entire message-list DOM.");
   } else if (!process.exitCode) {
     console.log("Keyed chat renderer contract: OK");
@@ -54,7 +54,7 @@ if (renderStart < 0 || renderEnd < 0) {
 const uploadStart = html.indexOf("async function uploadRemoteMedia");
 const uploadEnd = html.indexOf("async function resolveRemoteUserContact", uploadStart);
 if (uploadStart < 0 || uploadEnd < 0 ||
-    !/for\\s*\\(let attempt=0;attempt<2;attempt\\+\\+\\)/.test(html.slice(uploadStart, uploadEnd)) ||
+    !/for\s*\(let attempt=0;attempt<2;attempt\+\+\)/.test(html.slice(uploadStart, uploadEnd)) ||
     !html.slice(uploadStart, uploadEnd).includes("uploaded=await uploadAttachment(conversationId)")) {
   fail("Media retry must upload the attachment again after conversation re-resolution.");
 }
