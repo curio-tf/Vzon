@@ -848,7 +848,27 @@ const REMOTE_MESSAGE_PREFIX='vzon-plain-v1:';
 function isRemoteUserContact(c){return !!c&&!c.isGroup&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(c.id||''))}
 function encodeRemoteText(value){const bytes=new TextEncoder().encode(value);let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return REMOTE_MESSAGE_PREFIX+btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function decodeRemoteText(value){if(typeof value!=='string'||!value.startsWith(REMOTE_MESSAGE_PREFIX))return null;try{let s=value.slice(REMOTE_MESSAGE_PREFIX.length).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const binary=atob(s),bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));return new TextDecoder().decode(bytes)}catch{return null}}
-async function chatApi(path,options={}){if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');const headers={...(options.headers||{}),Authorization:'Bearer '+authToken};if(options.body)headers['Content-Type']='application/json';const response=await fetch(path,{...options,cache:'no-store',headers});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}return data}
+async function chatApi(path,options={}){
+ if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');
+ const {timeoutMs=15000,signal:externalSignal,...requestOptions}=options;
+ const controller=new AbortController(),timeout=Math.max(1000,Math.min(120000,Number(timeoutMs)||15000));
+ const onExternalAbort=()=>controller.abort();
+ if(externalSignal?.aborted)controller.abort();else externalSignal?.addEventListener('abort',onExternalAbort,{once:true});
+ const timer=setTimeout(()=>controller.abort(),timeout);
+ const headers={...(requestOptions.headers||{}),Authorization:'Bearer '+authToken};
+ if(requestOptions.body)headers['Content-Type']='application/json';
+ try{
+  const response=await fetch(path,{...requestOptions,signal:controller.signal,cache:'no-store',headers});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}
+  return data;
+ }catch(error){
+  if(controller.signal.aborted){const timeoutError=new Error('Request timed out. Check your connection and retry.');timeoutError.code='REQUEST_TIMEOUT';throw timeoutError}
+  throw error;
+ }finally{
+  clearTimeout(timer);externalSignal?.removeEventListener('abort',onExternalAbort);
+ }
+}
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
 function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';if(type==='file'&&mime.startsWith('video/'))type='video';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}return {...base,type:'text',text:decoded}}
 let mediaCacheDbPromise=null;
@@ -926,7 +946,7 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
   if(changed&&current===c.id)renderMessages();
   const mediaItems=c.messages.filter(m=>m.mediaId&&!m.url&&!m.mediaAttempted&&(!m.mediaRetryAfter||m.mediaRetryAfter<=Date.now()));
   for(const message of mediaItems){loadRemoteMedia(message).then(()=>{save();if(current===c.id)renderMessages()}).catch(error=>{message.mediaError=error.message||'Media download failed';save();console.warn('Media download failed:',error);if(current===c.id)renderMessages()});}
-  const eligibleIncoming=c.messages.filter(m=>m.remote&&m.from==='them'&&(!m.mediaId||!!m.url));
+  const eligibleIncoming=c.messages.filter(m=>m.remote&&m.from==='them');
   const deliveryIds=eligibleIncoming.filter(m=>!m.deliveredAt).map(m=>m.id);
   if(deliveryIds.length){try{await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages/receipts',{method:'POST',body:JSON.stringify({status:'delivered',messageIds:deliveryIds})});const now=new Date().toISOString(),ids=new Set(deliveryIds.map(String));for(const message of c.messages)if(ids.has(String(message.id))&&!message.deliveredAt)message.deliveredAt=now;changed=true}catch(error){console.warn('Delivery receipt update failed:',error)}}
   const visible=current===c.id&&document.visibilityState==='visible'&&$('chatScreen').classList.contains('active');
@@ -940,8 +960,9 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
  }
 }
 let syncRemoteRunning=false;
+const pendingTextInFlight=new Set();
 async function syncRemoteConversations(){
- if(!authToken||syncRemoteRunning)return;syncRemoteRunning=true;
+ if(!authToken||syncRemoteRunning)return;syncRemoteRunning=true;retryPendingTextMessages();
  try{
   let data={currentUserId:state.profile.id,conversations:[]};
   try{data=await chatApi('/api/conversations');}
@@ -1080,7 +1101,9 @@ let chatSyncTimer=null;
 let initialChatPositionFor=null;
 let forceChatScrollToLatest=false;
 
-function startChatSync(){if(chatSyncTimer)clearInterval(chatSyncTimer);syncRemoteConversations();chatSyncTimer=setInterval(syncRemoteConversations,4000)}
+function startChatSync(){if(chatSyncTimer)clearInterval(chatSyncTimer);retryPendingTextMessages();syncRemoteConversations();chatSyncTimer=setInterval(syncRemoteConversations,4000)}
+window.addEventListener('online',()=>{retryPendingTextMessages();syncRemoteConversations()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){retryPendingTextMessages();syncRemoteConversations()}});
 function openChat(id){let c=state.contacts.find(x=>x.id===id);if(!c)return;if(String(current)!==String(id))closeTypingSocket();current=id;tab='chats';const desktop=isDesktopLayout();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',desktop&&s.id==='chatsScreen'));$('chatScreen').classList.add('active');$('desktopEmptyState')?.classList.add('hidden');document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.tab==='chats'));$('messages').scrollTop=0;initialChatPositionFor=String(id);$('chatAvatar').innerHTML=c.photo?`<img src="${c.photo}" alt="">`:avatarFallbackMarkup(c);$('chatAvatar').classList.toggle('no-photo',!c.photo);$('chatAvatar').classList.toggle('has-photo',!!c.photo);$('chatName').textContent=c.name;$('chatHandle').textContent=c.isGroup?'Group · '+(c.members?.length||0)+' members':(c.status||'');$('typingIndicator').hidden=true;$('voiceCallBtn').style.display=c.isGroup?'none':'grid';$('videoCallBtn').style.display=c.isGroup?'none':'grid';renderMessages();if(isRemoteUserContact(c)){refreshRemoteMessages(c,false).catch(error=>toast(error.message));ensureRemoteConversation(c).then(()=>connectTyping(c)).catch(error=>console.warn('V.ZON typing setup failed:',error))}}
 function back(){closeTypingSocket();current=null;$('chatScreen').classList.remove('active');setTab('chats')}$('backChats').onclick=back;
 function formatMediaSize(bytes){const n=Number(bytes)||0;if(n<=0)return 'Size unavailable';return n<1024?(n+' B'):n<1048576?((n/1024).toFixed(1)+' KB'):((n/1048576).toFixed(2)+' MB')}function formatVoiceDuration(value){const raw=String(value||'');if(/^\d+(?:\.\d+)?s$/.test(raw)){const n=Math.max(0,Math.floor(parseFloat(raw)));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}return raw||'0:00'}
@@ -1129,7 +1152,13 @@ function updateMessageTime(node,m){
  if(!el)return;
  el.title=new Date(m.time).toLocaleString();
  el.replaceChildren(document.createTextNode(time(m.time)+(m.demo?' · Demo sample':'')));
- if(m.from==='me'&&m.remote){
+ if(m.pending){
+  const status=document.createElement('button');
+  status.type='button';status.className='message-send-status';
+  if(m.sendError){status.dataset.retrySend=m.clientMessageId;status.textContent='Not sent · Retry';status.title=m.sendError}
+  else{status.textContent='Sending…';status.disabled=true}
+  el.append(status);
+ }else if(m.from==='me'&&m.remote){
   const receipt=document.createElement('span');
   receipt.className='message-receipt '+(m.readAt?'read':m.deliveredAt?'delivered':'sent');
   receipt.title=m.readAt?'Read':m.deliveredAt?'Delivered':'Saved on server';
@@ -1213,6 +1242,14 @@ function renderMessages(){
  if(!host.dataset.retryHandler){
   host.dataset.retryHandler='1';
   host.addEventListener('click',async event=>{
+   const retrySend=event.target.closest('[data-retry-send]');
+   if(retrySend&&host.contains(retrySend)){
+    event.stopPropagation();
+    const contact=state.contacts.find(item=>String(item.id)===String(current));
+    const message=contact?.messages.find(item=>String(item.clientMessageId)===String(retrySend.dataset.retrySend)&&item.pending);
+    if(message){message.retryAfter=0;message.sendError='';sendPendingTextMessage(contact,message,true)}
+    return;
+   }
    const button=event.target.closest('[data-retry-media]');
    if(!button||!host.contains(button))return;
    event.stopPropagation();
@@ -1417,62 +1454,76 @@ async function resolveRemoteUserContact(c){
  save();renderChats();renderPeople();
  return true;
 }
+async function sendPendingTextMessage(c,pending,notify=false){
+ const clientMessageId=String(pending?.clientMessageId||'');
+ if(!c||!pending?.pending||!clientMessageId||!authToken||pendingTextInFlight.has(clientMessageId))return false;
+ pendingTextInFlight.add(clientMessageId);pending.sendError='';
+ if(String(current)===String(c.id))renderMessages();
+ try{
+  const result=await chatApi('/api/messages/send',{
+   method:'POST',timeoutMs:18000,
+   body:JSON.stringify({
+    peerUserId:isRemoteUserContact(c)?String(c.id):'',
+    peerUsername:String(c.handle||'').trim().replace(/^@/,'').toLowerCase(),
+    clientMessageId,encryptedContent:encodeRemoteText(String(pending.text||'')),contentType:'text'
+   })
+  });
+  if(result.recipient?.id){
+   const oldId=String(c.id);
+   c.id=String(result.recipient.id);c.name=result.recipient.displayName||c.name;c.handle=result.recipient.username||c.handle;c.photo=result.recipient.photo||c.photo||'';c.remote=true;
+   if(String(current)===oldId)current=c.id;
+  }
+  if(!result?.success||!result?.conversationId||!result?.message?.id||result.message.clientMessageId!==clientMessageId||result.message.conversationId!==result.conversationId){
+   throw new Error('The server did not confirm that this exact message was saved.');
+  }
+  const message=remoteMessageFromRow(result.message);
+  if(!message)throw new Error('The server saved the message but returned an unreadable message.');
+  if(pending.replyTo)message.replyTo=pending.replyTo;
+  c.remoteConversationId=result.conversationId;c.remote=true;
+  const existing=c.messages.find(item=>item.clientMessageId===clientMessageId&&item.id!==pending.id);
+  const confirmed=existing?{...existing,...message,deliveredAt:existing.deliveredAt||message.deliveredAt||null,readAt:existing.readAt||message.readAt||null,replyTo:pending.replyTo||existing.replyTo||message.replyTo}:message;
+  c.messages=c.messages.filter(item=>item.id!==pending.id&&item.clientMessageId!==clientMessageId);
+  c.messages.push(confirmed);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+  save();renderChats();if(String(current)===String(c.id))renderMessages();
+  return true;
+ }catch(error){
+  const alreadySynced=c.messages.some(item=>item.clientMessageId===clientMessageId&&!item.pending);
+  if(alreadySynced)return true;
+  pending.sendAttempts=(Number(pending.sendAttempts)||0)+1;
+  pending.sendError=error.message||'Message could not be sent.';
+  const retryable=!error.status||error.status===408||error.status===429||error.status>=500;
+  pending.retryAfter=retryable?Date.now()+Math.min(60000,1000*Math.pow(2,Math.min(6,pending.sendAttempts-1))):Number.MAX_SAFE_INTEGER;
+  save();renderChats();if(String(current)===String(c.id))renderMessages();
+  console.error('V.ZON text send failed:',error);
+  if(notify)toast(pending.sendError);
+  return false;
+ }finally{pendingTextInFlight.delete(clientMessageId)}
+}
+function retryPendingTextMessages(){
+ if(!authToken)return;
+ let started=0;const now=Date.now();
+ for(const contact of state.contacts){
+  for(const message of contact.messages||[]){
+   if(!message.pending||!message.clientMessageId||pendingTextInFlight.has(String(message.clientMessageId)))continue;
+   if(Number(message.retryAfter||0)>now)continue;
+   sendPendingTextMessage(contact,message,false);started++;
+   if(started>=3)return;
+  }
+ }
+}
 async function sendText(){
  const input=$('messageInput'),text=input.value.trim();
  if(!text||!current)return;
  const c=state.contacts.find(x=>String(x.id)===String(current));
  if(!c)return;
- const clientMessageId=crypto.randomUUID();
- const encryptedContent=encodeRemoteText(text);
- const pendingId='pending-'+clientMessageId;
- const replyId=replyTarget?.id||null;
- const pending={id:pendingId,clientMessageId,from:'me',type:'text',text,time:Date.now(),remote:true,pending:true};
+ const clientMessageId=crypto.randomUUID(),pendingId='pending-'+clientMessageId,replyId=replyTarget?.id||null;
+ const pending={id:pendingId,clientMessageId,from:'me',type:'text',text,time:Date.now(),remote:true,pending:true,sendAttempts:0,retryAfter:0};
  if(replyId)pending.replyTo=replyId;
- c.messages.push(pending);
- c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+ c.messages.push(pending);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
  forceChatScrollToLatest=true;
- input.value='';input.style.height='42px';
- replyTarget=null;updateReplyPreview();updateComposerAction();
+ input.value='';input.style.height='42px';replyTarget=null;updateReplyPreview();updateComposerAction();
  save();if(current===c.id)renderMessages();renderChats();
- try{
-  const result=await chatApi('/api/messages/send',{
-   method:'POST',
-   body:JSON.stringify({
-    peerUserId:isRemoteUserContact(c)?String(c.id):'',
-    peerUsername:String(c.handle||'').trim().replace(/^@/,'').toLowerCase(),
-    clientMessageId,encryptedContent,contentType:'text'
-   })
-  });
-  if(result.recipient?.id){
-   const oldId=String(c.id);
-   c.id=String(result.recipient.id);
-   c.name=result.recipient.displayName||c.name;
-   c.handle=result.recipient.username||c.handle;
-   c.photo=result.recipient.photo||c.photo||'';
-   c.remote=true;
-   if(String(current)===oldId)current=c.id;
-  }
-  if(!result?.success||!result?.conversationId||!result?.message?.id||
-     result.message.clientMessageId!==clientMessageId||
-     result.message.conversationId!==result.conversationId){
-   throw new Error('The server did not confirm that this exact message was saved.');
-  }
-  const message=remoteMessageFromRow(result.message);
-  if(!message)throw new Error('The server saved the message but returned an unreadable message.');
-  if(replyId)message.replyTo=replyId;
-  c.remoteConversationId=result.conversationId;c.remote=true;
-  c.messages=c.messages.filter(m=>m.id!==pendingId&&m.clientMessageId!==clientMessageId);
-  c.messages.push(message);
-  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
-  save();renderChats();if(current===c.id)renderMessages();
- }catch(error){
-  c.messages=c.messages.filter(m=>m.id!==pendingId);
-  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
-  save();renderChats();if(current===c.id)renderMessages();
-  if(!input.value.trim()){input.value=text;input.style.height='42px';updateComposerAction();}
-  console.error('V.ZON text send failed:',error);
-  toast(error.message||'Message could not be sent.');
- }
+ await sendPendingTextMessage(c,pending,true);
 }
 function updateReplyPreview(){let box=$('replyPreview');if(!box)return;box.hidden=!replyTarget;if(replyTarget){$('replyPreviewText').textContent=replyTarget.text||'Attachment';} }
 function beginReply(id){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;replyTarget={id:m.id,text:m.text||m.name||'Attachment'};updateReplyPreview();$('messageInput').focus();$('messageInput').dispatchEvent(new Event('input',{bubbles:true}));$('messageInput').scrollIntoView({block:'nearest',behavior:'smooth'})}
