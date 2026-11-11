@@ -1066,7 +1066,7 @@ function restoreMessageViewport(host,anchorId,anchorOffset,oldScrollTop,keepBott
  const restoreViewport=()=>{const sameAnchor=anchorId&&host.querySelector('[data-item-id="'+CSS.escape(anchorId)+'"]');if(sameAnchor){host.scrollTop+=sameAnchor.getBoundingClientRect().top-host.getBoundingClientRect().top-anchorOffset}else host.scrollTop=oldScrollTop};
  restoreViewport();requestAnimationFrame(restoreViewport);
 }
-let activeMediaDownloads=0,mediaDownloadQueue=[],queuedMediaIds=new Set();
+let mediaObserver=null,activeMediaDownloads=0,mediaDownloadQueue=[],queuedMediaIds=new Set();
 function queueRemoteMedia(contact,message){const key=String(message.id||message.mediaId);if(!key||queuedMediaIds.has(key)||message.mediaLoading||message.url)return;queuedMediaIds.add(key);mediaDownloadQueue.push({contact,message});pumpMediaDownloadQueue()}
 function pumpMediaDownloadQueue(){while(activeMediaDownloads<3&&mediaDownloadQueue.length){const item=mediaDownloadQueue.shift(),key=String(item.message.id||item.message.mediaId);queuedMediaIds.delete(key);activeMediaDownloads++;loadRemoteMedia(item.message).then(()=>{save();if(current===item.contact.id)renderMessages()}).catch(error=>{item.message.mediaError=error.message||'Media download failed';save();console.warn('Media download failed:',error);if(current===item.contact.id)renderMessages()}).finally(()=>{activeMediaDownloads--;pumpMediaDownloadQueue()})}}
 function observeVisibleRemoteMedia(host,contact){
