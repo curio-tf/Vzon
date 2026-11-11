@@ -1585,9 +1585,9 @@ function init(){installIcons();theme();document.documentElement.classList.toggle
 :root.reduce-motion .typing-bubble{animation:none!important}
 .photo-loading{font-size:12px;color:var(--muted)}
 
-.voice-loading{font-size:12px;color:var(--muted);padding:5px 2px}
+.voice-loading{font-size:12px;color:var(--muted);padding:5px 2px;display:flex;align-items:center;gap:10px}.voice-pending-duration{font-variant-numeric:tabular-nums;color:var(--text);opacity:.8}
 
-/* Instant, stable chat positioning: scroll only when explicitly requested. */
+/* Preserve the reader's viewport during message updates. */
 .messages{scroll-behavior:auto!important;overflow-anchor:none!important}
 </style>
 
