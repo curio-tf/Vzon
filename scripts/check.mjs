@@ -50,6 +50,17 @@ if (e2eeCheck.status !== 0) {
   console.log("E2EE proof-of-concept JavaScript syntax: OK");
 }
 
+const mediaTests = spawnSync(
+  process.execPath,
+  ["--test", "scripts/media-reference.test.mjs"],
+  { encoding: "utf8" }
+);
+if (mediaTests.status !== 0) {
+  fail("Media-reference regression tests failed:\n" + mediaTests.stdout + mediaTests.stderr);
+} else if (!process.exitCode) {
+  console.log("Media-reference regression tests: OK");
+}
+
 try {
   JSON.parse(readFileSync("e2ee-poc/package.json", "utf8"));
   if (!process.exitCode) console.log("E2EE proof-of-concept package manifest: OK");
