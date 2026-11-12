@@ -1217,8 +1217,37 @@ const initialPosition=initialChatPositionFor===String(current)&&c.messages.lengt
  const host=$('messages');if(!host)return;let pressTimer=null,startX=0,startY=0,target=null,moved=false,lastTap={id:null,time:0};
  function popovers(){let root=$('messagePopover');if(!root){root=document.createElement('div');root.id='messagePopover';root.className='message-popover';document.body.append(root)}return root}
  function close(){popovers().classList.remove('show')}
- async function setReaction(id,emoji){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;const previous=Array.isArray(m.reactions)?m.reactions.slice():[];m.reactions=previous.filter(r=>r.from!=='me');if(emoji)m.reactions.push({emoji,from:'me'});delete m.reaction;let host=$('messages'),oldTop=host.scrollTop;save();renderMessages();requestAnimationFrame(()=>{host.scrollTop=oldTop});close();if(isRemoteUserContact(c)&&m.remote){try{await ensureE2EETrustForUser(c.id,c.name||'this contact');await ensureE2EETrustForUser(state.profile.id,'your other devices');const conversationId=await ensureRemoteConversation(c);const encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify({version:1,kind:'reaction',targetMessageId:String(id),emoji:emoji||null})));await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId:rand(),encryptedContent,contentType:'reaction'})})}catch(error){m.reactions=previous;save();if(current===c.id)renderMessages();toast('Reaction could not be synced: '+(error.message||'connection failed'))}}}
- function toggleHeart(id){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;let rs=Array.isArray(m.reactions)?m.reactions:[];let mine=rs.find(r=>r.from==='me');if(mine?.emoji==='❤️')setReaction(id,null);else setReaction(id,'❤️')}
+ async function setReaction(id,emoji){
+ let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;
+ const previous=Array.isArray(m.reactions)?m.reactions.slice():[];
+ m.reactions=previous.filter(r=>r.from!=='me');if(emoji)m.reactions.push({emoji,from:'me'});delete m.reaction;
+ let host=$('messages'),oldTop=host.scrollTop;save();renderMessages();requestAnimationFrame(()=>{host.scrollTop=oldTop});close();
+ if(isRemoteUserContact(c)&&m.remote){
+  try{
+   await ensureE2EETrustForUser(c.id,c.name||'this contact');await ensureE2EETrustForUser(state.profile.id,'your other devices');
+   const conversationId=await ensureRemoteConversation(c);
+   if(m.pendingReactionE2EE&&m.pendingReactionE2EE.emoji!==(emoji||null)){
+    await e2eeClient.discardOutgoingMessage(m.pendingReactionE2EE.clientMessageId);
+    delete m.pendingReactionE2EE;
+   }
+   const pending=m.pendingReactionE2EE?.emoji===(emoji||null)?m.pendingReactionE2EE:null;
+   const clientMessageId=pending?.clientMessageId||rand();
+   const encryptedContent=pending?.encryptedContent||JSON.stringify(await e2eeClient.prepareOutgoingMessage(
+    String(c.id),JSON.stringify({version:1,kind:'reaction',targetMessageId:String(id),emoji:emoji||null}),clientMessageId
+   ));
+   if(!pending){m.pendingReactionE2EE={emoji:emoji||null,clientMessageId,encryptedContent};save();}
+   await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{
+    method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:'reaction'})
+   });
+   await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
+   delete m.pendingReactionE2EE;save();
+  }catch(error){
+   m.reactions=previous;save();if(current===c.id)renderMessages();
+   toast('Reaction could not be synced: '+(error.message||'connection failed'));
+  }
+ }
+}
+function toggleHeart(id){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;let rs=Array.isArray(m.reactions)?m.reactions:[];let mine=rs.find(r=>r.from==='me');if(mine?.emoji==='❤️')setReaction(id,null);else setReaction(id,'❤️')}
  function show(b){let id=b.dataset.messageId,c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;let root=popovers(),r=b.getBoundingClientRect();let hasMine=(Array.isArray(m.reactions)?m.reactions:[]).some(x=>x.from==='me')||!!m.reaction;
  root.innerHTML=`<div class="reaction-float"><div class="reaction-row">${['❤️','👍','😂','🥹','🔥','✨'].map(e=>`<button type="button" data-react="${e}">${e}</button>`).join('')}<button type="button" id="allEmoji" aria-label="Choose any emoji">＋</button></div></div><div class="action-float"><div class="message-actions"><button data-action="reply">Reply</button><button data-action="copy">Copy</button><button data-action="forward">Forward</button>${hasMine?'<button data-action="remove">Remove reaction</button>':''}</div><div class="emoji-keyboard" hidden><input id="emojiEntry" inputmode="text" placeholder="Type or paste any emoji…" aria-label="Type any emoji"><button id="applyEmoji">React</button><div class="emoji-picker-grid">${Array.from('😀😃😄😁😆😅😂🤣🥹😊😍🥰😘😎🤔🙃😉😴😭😡🤯🥳😇🤗🤝🙏👏🙌👍👎👌✌️🤞🫶❤️🧡💛💚💙💜🖤🤍🤎💔🔥✨🎉💯👀🌹').map(e=>`<button type="button" data-react="${e}">${e}</button>`).join('')}</div></div></div>`;
  root.classList.add('show');root.style.visibility='hidden';
