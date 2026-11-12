@@ -43,3 +43,13 @@ jobs:
         run: node --version
       - name: Validate E2EE proof-of-concept files
         run: node scripts/check.mjs e2ee
+
+  runner-diagnostic:
+    name: Runner availability diagnostic
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify hosted runner and Node
+        run: |
+          echo "GitHub-hosted runner started."
+          node --version
+          echo "Runner diagnostic completed."
