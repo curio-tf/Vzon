@@ -19,6 +19,37 @@ function json(data, status = 200) {
   });
 }
 
+function isValidE2EEMessagePayload(value, authenticatedDeviceId) {
+  let payload;
+  try { payload = JSON.parse(value); } catch { return false; }
+  if (!payload || payload.version !== 1 || payload.protocol !== "vzon-olm-v1" ||
+      payload.senderDeviceId !== authenticatedDeviceId ||
+      !Array.isArray(payload.envelopes) || payload.envelopes.length < 1 ||
+      payload.envelopes.length > 40) return false;
+
+  const recipients = new Set();
+  for (const envelope of payload.envelopes) {
+    const body = envelope?.body;
+    if (!envelope || envelope.version !== 1 || envelope.protocol !== "vzon-olm-v1" ||
+        envelope.senderDeviceId !== authenticatedDeviceId ||
+        !/^[a-f0-9-]{36}$/i.test(String(envelope.recipientDeviceId || "")) ||
+        recipients.has(envelope.recipientDeviceId) ||
+        typeof envelope.sessionId !== "string" || !envelope.sessionId || envelope.sessionId.length > 128 ||
+        !body || body.version !== 1 || body.algorithm !== "vzon-olm-v1" ||
+        ![0, 1].includes(body.message_type) ||
+        typeof body.ciphertext !== "string" || body.ciphertext.length < 16 || body.ciphertext.length > 100000) {
+      return false;
+    }
+    recipients.add(envelope.recipientDeviceId);
+  }
+
+  const localCopy = payload.localCopy;
+  return !!localCopy && localCopy.version === 1 &&
+    localCopy.algorithm === "AES-256-GCM-LOCAL" &&
+    typeof localCopy.iv === "string" && localCopy.iv.length >= 16 &&
+    typeof localCopy.ciphertext === "string" && localCopy.ciphertext.length >= 16;
+}
+
 function base64Url(bytes) {
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
@@ -318,6 +349,183 @@ export default {
         return json({ user });
       } catch (error) {
         return json({ error: "Could not resolve V.ZON profile." }, 500);
+      }
+    }
+
+    // Publish this authenticated device's E2EE identity and signed one-time prekeys.
+    if (url.pathname === "/api/e2ee/keys/publish" && request.method === "POST") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const raw = await readBodyLimited(request, 40000);
+        let body;
+        try { body = JSON.parse(raw); }
+        catch { return json({ error: "Invalid JSON body." }, 400); }
+
+        const ed25519 = body?.ed25519IdentityKey;
+        const curve25519 = body?.curve25519IdentityKey;
+        const keys = body?.oneTimeKeys;
+        if (body?.protocol !== "vzon-olm-v1" ||
+            typeof ed25519 !== "string" || ed25519.length < 40 || ed25519.length > 200 ||
+            typeof curve25519 !== "string" || curve25519.length < 40 || curve25519.length > 200 ||
+            !Array.isArray(keys) || keys.length < 1 || keys.length > 100) {
+          return json({ error: "Invalid E2EE key bundle." }, 400);
+        }
+
+        const seen = new Set();
+        for (const key of keys) {
+          if (!key || typeof key.id !== "string" || key.id.length < 1 || key.id.length > 100 ||
+              typeof key.key !== "string" || key.key.length < 40 || key.key.length > 200 ||
+              typeof key.signature !== "string" || key.signature.length < 40 || key.signature.length > 200 ||
+              seen.has(key.id)) {
+            return json({ error: "Invalid or duplicate one-time prekey." }, 400);
+          }
+          seen.add(key.id);
+        }
+
+        // Insert identity first, then re-read it. This closes the concurrent
+        // first-publish race: a second different identity cannot attach keys
+        // to the first device identity.
+        await env.DB.prepare(
+          `INSERT INTO e2ee_device_keys
+           (device_id, user_id, ed25519_identity_key, curve25519_identity_key, protocol, published_at)
+           VALUES (?, ?, ?, ?, 'vzon-olm-v1', CURRENT_TIMESTAMP)
+           ON CONFLICT(device_id) DO NOTHING`
+        ).bind(session.deviceId, session.userId, ed25519, curve25519).run();
+
+        const storedIdentity = await env.DB.prepare(
+          "SELECT ed25519_identity_key AS ed25519, curve25519_identity_key AS curve25519 FROM e2ee_device_keys WHERE device_id = ? AND user_id = ? LIMIT 1"
+        ).bind(session.deviceId, session.userId).first();
+        if (!storedIdentity || storedIdentity.ed25519 !== ed25519 || storedIdentity.curve25519 !== curve25519) {
+          return json({ error: "E2EE identity key changed. Explicit key-rotation approval is required." }, 409);
+        }
+
+        const statements = keys.map(key => env.DB.prepare(
+          `INSERT INTO e2ee_one_time_keys (id, device_id, key_id, public_key, signature)
+           SELECT ?, ?, ?, ?, ?
+           WHERE (SELECT COUNT(*) FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL) < 100
+           ON CONFLICT(device_id, key_id) DO NOTHING`
+        ).bind(crypto.randomUUID(), session.deviceId, key.id, key.key, key.signature, session.deviceId));
+
+        const results = [];
+        // Keep each D1 batch comfortably below the per-batch statement ceiling.
+        // The conditional INSERT still enforces the 100-key inventory cap
+        // across batches and concurrent publication requests.
+        for (let offset = 0; offset < statements.length; offset += 20) {
+          const batchResults = await env.DB.batch(statements.slice(offset, offset + 20));
+          results.push(...batchResults);
+        }
+        const published = results.reduce((total, result) => total + Number(result?.meta?.changes || 0), 0);
+        // Treat a repeated publication as success when every submitted key
+        // already exists. This matters when the server committed a batch but
+        // the response was lost before the client could mark keys uploaded.
+        const submittedIds = keys.map(key => key.id);
+        const stored = await env.DB.prepare(
+          `SELECT COUNT(*) AS count FROM e2ee_one_time_keys
+           WHERE device_id = ? AND key_id IN (${submittedIds.map(() => "?").join(",")})`
+        ).bind(session.deviceId, ...submittedIds).first();
+        if (Number(stored?.count || 0) !== keys.length) {
+          return json({ error: "Not all submitted prekeys could be stored. Retry after inventory is available.", published }, 409);
+        }
+        return json({ success: true, published, stored: Number(stored.count || 0) });
+      } catch (error) {
+        console.error("E2EE key publication failed:", error);
+        return json({ error: "Could not publish E2EE keys." }, 500);
+      }
+    }
+
+    // Report the authenticated device's remaining public prekey inventory.
+    if (url.pathname === "/api/e2ee/keys/status" && request.method === "GET") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const result = await env.DB.prepare(
+          "SELECT COUNT(*) AS availableCount FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL"
+        ).bind(session.deviceId).first();
+        return json({ availableCount: Number(result?.availableCount || 0) });
+      } catch (error) {
+        console.error("E2EE key status failed:", error);
+        return json({ error: "Could not retrieve E2EE key status." }, 500);
+      }
+    }
+
+    // Fetch a user's device bundles and atomically claim one unused OTK per device.
+    if (url.pathname === "/api/e2ee/bundle" && request.method === "GET") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const userId = (url.searchParams.get("userId") || "").trim();
+        const requestedDeviceId = (url.searchParams.get("deviceId") || "").trim();
+        if (!/^[a-f0-9-]{36}$/i.test(userId) ||
+            (requestedDeviceId && !/^[a-f0-9-]{36}$/i.test(requestedDeviceId))) {
+          return json({ error: "A valid target user and optional device ID are required." }, 400);
+        }
+
+        const devices = await env.DB.prepare(
+          `SELECT k.device_id AS deviceId, d.device_name AS deviceName,
+                  k.ed25519_identity_key AS ed25519IdentityKey,
+                  k.curve25519_identity_key AS curve25519IdentityKey,
+                  k.protocol, k.published_at AS publishedAt,
+                  (SELECT COUNT(*) FROM e2ee_one_time_keys otk
+                   WHERE otk.device_id = k.device_id AND otk.claimed_at IS NULL) AS availablePrekeys
+           FROM e2ee_device_keys k
+           JOIN devices d ON d.id = k.device_id AND d.user_id = k.user_id
+           WHERE k.user_id = ?
+             AND (? = '' OR k.device_id = ?)
+           ORDER BY k.published_at ASC, k.device_id ASC
+           LIMIT 20`
+        ).bind(userId, requestedDeviceId, requestedDeviceId).all();
+
+        const identityOnly = url.searchParams.get("identityOnly") === "1";
+        if (!identityOnly && userId !== session.userId) {
+          const sharedDirect = await env.DB.prepare(
+            `SELECT 1 AS allowed
+             FROM conversations c
+             JOIN conversation_members sender
+               ON sender.conversation_id = c.id AND sender.user_id = ?
+             JOIN conversation_members recipient
+               ON recipient.conversation_id = c.id AND recipient.user_id = ?
+             WHERE c.type = 'direct'
+               AND (SELECT COUNT(*) FROM conversation_members
+                    WHERE conversation_id = c.id) = 2
+             LIMIT 1`
+          ).bind(session.userId, userId).first();
+          if (!sharedDirect) {
+            return json({ error: "Create or open the direct conversation before claiming one-time prekeys." }, 403);
+          }
+        }
+        const bundles = [];
+        for (const device of (devices.results || [])) {
+          if (device.deviceId === session.deviceId) continue;
+          const oneTimeKey = identityOnly ? null : await env.DB.prepare(
+            `UPDATE e2ee_one_time_keys
+             SET claimed_at = CURRENT_TIMESTAMP
+             WHERE id = (
+               SELECT id FROM e2ee_one_time_keys
+               WHERE device_id = ? AND claimed_at IS NULL
+               ORDER BY created_at ASC, id ASC
+               LIMIT 1
+             )
+             RETURNING key_id AS id, public_key AS key, signature`
+          ).bind(device.deviceId).first();
+
+          bundles.push({
+            deviceId: device.deviceId,
+            deviceName: device.deviceName,
+            protocol: device.protocol,
+            ed25519IdentityKey: device.ed25519IdentityKey,
+            curve25519IdentityKey: device.curve25519IdentityKey,
+            availablePrekeys: Number(device.availablePrekeys || 0),
+            oneTimeKey: oneTimeKey || null
+          });
+        }
+
+        return json({ userId, devices: bundles });
+      } catch (error) {
+        console.error("E2EE bundle lookup failed:", error);
+        return json({ error: "Could not retrieve E2EE device bundles." }, 500);
       }
     }
 
@@ -943,6 +1151,9 @@ export default {
         if (encryptedContent.length < 16 || encryptedContent.length > 120000) {
           return json({ error: "Message payload is invalid or too large." }, 400);
         }
+        if (!isValidE2EEMessagePayload(encryptedContent, session.deviceId)) {
+          return json({ error: "Message must contain a valid E2EE envelope for this authenticated device." }, 400);
+        }
         if (contentType !== "text") {
           return json({ error: "This endpoint currently accepts text messages only." }, 415);
         }
@@ -1240,6 +1451,9 @@ export default {
         }
         if (encryptedContent.length < 16 || encryptedContent.length > 120000) {
           return json({ error: "Encrypted message payload is invalid or too large." }, 400);
+        }
+        if (!isValidE2EEMessagePayload(encryptedContent, session.deviceId)) {
+          return json({ error: "Message must contain a valid E2EE envelope for this authenticated device." }, 400);
         }
         if (!["text", "image", "video", "audio", "file", "sticker", "reaction"].includes(contentType)) {
           return json({ error: "Unsupported message type." }, 400);

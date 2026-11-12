@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>V.ZON E2EE browser integration test</title>
+<pre id="status">Loading E2EE client…</pre>
+<script type="module">
+import { createVzonE2EE } from "/e2ee-client.js";
+const status = document.getElementById("status");
+try {
+  const config = window.__E2EE_TEST_CONFIG__;
+  if (!config) throw new Error("Missing browser-test configuration.");
+  window.e2ee = await createVzonE2EE(config);
+  await window.e2ee.ensurePublished();
+  status.textContent = "READY";
+} catch (error) {
+  window.__e2eeError = String(error?.stack || error);
+  status.textContent = "FAILED: " + window.__e2eeError;
+}
+</script>

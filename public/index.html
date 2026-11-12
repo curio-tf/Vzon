@@ -628,7 +628,7 @@ html.theme-switching *,html.theme-switching *:before,html.theme-switching *:afte
 <section class="screen active" id="chatsScreen"><header class="topbar"><h1>V.ZON</h1><span class="spacer"></span><button class="secondary" id="archiveViewBtn" style="padding:8px 11px;font-size:12px">Archived</button></header><label class="search"><input id="searchChats" placeholder="Search conversations" autocomplete="off" aria-label="Search conversations"><button class="search-clear" id="clearChatSearch" type="button" aria-label="Clear search" title="Clear search" hidden>×</button></label><div class="scroll" id="chatList"></div></section>
 <section class="screen" id="peopleScreen"><header class="topbar"><h1>People</h1><span class="spacer"></span><button class="icon" id="createGroupBtn" aria-label="Create group">▦</button><button class="icon" id="qrPeopleBtn" aria-label="Share or scan QR code">▦</button><button class="icon" id="addPersonBtn" aria-label="Add person">＋</button></header><label class="search"><input id="searchPeople" placeholder="Find by name or username" aria-label="Find by name or username"></label><div class="scroll" id="peopleList"></div></section>
 <section class="screen" id="callsScreen"><header class="topbar"><h1>Calls</h1><span class="spacer"></span><button class="icon" id="newCallBtn" aria-label="Start a call" title="Start a call">＋</button></header><div class="page-scroll"><p class="page-sub">Recent voice and video call activity.</p><div id="callHistory"></div></div></section>
-<section class="screen" id="settingsScreen"><header class="topbar"><h1>Settings</h1></header><div class="page-scroll"><h2 class="page-title">Your account</h2><p class="page-sub">Personal details and app preferences.</p><div class="card" id="settingsProfile"></div><div class="card"><div class="setting"><div><strong>Color theme</strong><small>Choose the app palette independently of light or dark mode</small></div></div><div class="palette-grid" id="paletteGrid"><button class="palette-option" data-palette="rose"><span class="palette-preview rose-preview"><i></i><i></i><i></i></span><strong>Rose / Blush</strong></button><button class="palette-option" data-palette="olive"><span class="palette-preview olive-preview"><i></i><i></i><i></i></span><strong>Olive</strong></button><button class="palette-option" data-palette="mono"><span class="palette-preview mono-preview"><i></i><i></i><i></i></span><strong>Monochrome</strong></button></div><div class="setting" style="margin-top:12px"><div><strong>Appearance</strong><small>Applies to whichever color theme you choose</small></div><div class="appearance-control" id="appearanceControl"><button data-appearance="light">Light</button><button data-appearance="dark">Dark</button><button data-appearance="system">System</button></div></div></div><div class="setting"><div><strong>Privacy lock</strong><small>Local demo PIN, not encryption</small></div><button class="secondary" id="pinBtn">Set PIN</button></div><div class="setting"><div><strong>Recovery phrase</strong><small>Demo-only recovery display</small></div><button class="secondary" id="recoveryBtn">View</button></div><div class="setting"><div><strong>Invite link & QR</strong><small>Preview your local invite card</small></div><button class="secondary" id="inviteBtn">Show</button></div><h2 class="page-title" style="margin-top:22px">Chat preferences</h2><p class="page-sub">Fine-tune how conversations appear on this device.</p><div class="card"><div class="setting"><div><strong>Message previews</strong><small>Show the latest message in your chat list</small></div><input type="checkbox" id="prefPreviews" class="pref-toggle"></div><div class="setting"><div><strong>Chat timestamps</strong><small>Show the latest message time</small></div><input type="checkbox" id="prefTimestamps" class="pref-toggle"></div><div class="setting"><div><strong>Typing indicators</strong><small>Show when a contact is typing (backend required across devices)</small></div><input type="checkbox" id="prefTyping" class="pref-toggle"></div><div class="setting"><div><strong>Reduce motion</strong><small>Use fewer interface animations</small></div><input type="checkbox" id="prefMotion" class="pref-toggle"></div></div><div class="card"><div class="setting"><div><strong>Export local data</strong><small>Download a JSON backup of this prototype</small></div><button class="secondary" id="exportBtn">Export</button></div><div class="setting"><div><strong>Reset prototype</strong><small>Clear locally stored demo data</small></div><button class="secondary danger" id="resetBtn">Reset</button></div></div><p class="small muted">Prototype only. It has no real accounts, server delivery, end-to-end encryption or live calls. Do not use real secrets.</p></div></section>
+<section class="screen" id="settingsScreen"><header class="topbar"><h1>Settings</h1></header><div class="page-scroll"><h2 class="page-title">Your account</h2><p class="page-sub">Personal details and app preferences.</p><div class="card" id="settingsProfile"></div><div class="card"><div class="setting"><div><strong>Color theme</strong><small>Choose the app palette independently of light or dark mode</small></div></div><div class="palette-grid" id="paletteGrid"><button class="palette-option" data-palette="rose"><span class="palette-preview rose-preview"><i></i><i></i><i></i></span><strong>Rose / Blush</strong></button><button class="palette-option" data-palette="olive"><span class="palette-preview olive-preview"><i></i><i></i><i></i></span><strong>Olive</strong></button><button class="palette-option" data-palette="mono"><span class="palette-preview mono-preview"><i></i><i></i><i></i></span><strong>Monochrome</strong></button></div><div class="setting" style="margin-top:12px"><div><strong>Appearance</strong><small>Applies to whichever color theme you choose</small></div><div class="appearance-control" id="appearanceControl"><button data-appearance="light">Light</button><button data-appearance="dark">Dark</button><button data-appearance="system">System</button></div></div></div><div class="setting"><div><strong>Privacy lock</strong><small>Local demo PIN, not encryption</small></div><button class="secondary" id="pinBtn">Set PIN</button></div><div class="setting"><div><strong>Recovery phrase</strong><small>Demo-only recovery display</small></div><button class="secondary" id="recoveryBtn">View</button></div><div class="setting"><div><strong>Invite link & QR</strong><small>Preview your local invite card</small></div><button class="secondary" id="inviteBtn">Show</button></div><h2 class="page-title" style="margin-top:22px">Chat preferences</h2><p class="page-sub">Fine-tune how conversations appear on this device.</p><div class="card"><div class="setting"><div><strong>Message previews</strong><small>Show the latest message in your chat list</small></div><input type="checkbox" id="prefPreviews" class="pref-toggle"></div><div class="setting"><div><strong>Chat timestamps</strong><small>Show the latest message time</small></div><input type="checkbox" id="prefTimestamps" class="pref-toggle"></div><div class="setting"><div><strong>Typing indicators</strong><small>Show when a contact is typing (backend required across devices)</small></div><input type="checkbox" id="prefTyping" class="pref-toggle"></div><div class="setting"><div><strong>Reduce motion</strong><small>Use fewer interface animations</small></div><input type="checkbox" id="prefMotion" class="pref-toggle"></div></div><div class="card"><div class="setting"><div><strong>Export local data</strong><small>Download a JSON backup of this prototype</small></div><button class="secondary" id="exportBtn">Export</button></div><div class="setting"><div><strong>Reset prototype</strong><small>Clear locally stored demo data</small></div><button class="secondary danger" id="resetBtn">Reset</button></div></div><p class="small muted">Prototype only. Direct one-to-one text, stickers, reactions and attachments use E2EE in this branch after the E2EE D1 migration and Worker routes are deployed. Group chats and calls are not E2EE; old messages are not retroactively encrypted. No independent security audit has been completed. Do not use high-risk secrets.</p></div></section>
 <nav class="bottomnav" aria-label="Main navigation"><button class="navbtn active" data-tab="chats"><span>Chats</span></button><button class="navbtn" data-tab="people"><span>People</span></button><button class="navbtn" data-tab="calls">⌕<span>Calls</span></button><button class="navbtn" data-tab="settings"><span>Settings</span></button></nav>
 <section class="desktop-empty-state" id="desktopEmptyState" aria-live="polite">
   <div class="desktop-empty-inner"><div class="desktop-empty-mark">V</div><h2>No chat opened</h2><p>Select a conversation from your chats to view it here.</p></div>
@@ -693,7 +693,7 @@ window.addEventListener('beforeunload',()=>{closeTypingSocket();for(const id of 
 let lastVisualViewportHeight=window.visualViewport?window.visualViewport.height:window.innerHeight,keyboardOpen=false,keepLatestOnKeyboard=false;
 function updateChatVisualViewport(){const chat=$('chatScreen');if(!chat)return;const viewport=window.visualViewport;const height=viewport?viewport.height:window.innerHeight;const top=viewport?Math.max(0,viewport.offsetTop):0;const focused=document.activeElement===$('messageInput');if(focused&&height<lastVisualViewportHeight-70&&height<window.innerHeight-100){const host=$('messages');keepLatestOnKeyboard=host.scrollHeight-host.scrollTop-host.clientHeight<100;keyboardOpen=true}if(!focused&&height>lastVisualViewportHeight+70){keyboardOpen=false;keepLatestOnKeyboard=false}chat.style.setProperty('--vzon-visual-height',Math.max(0,height)+'px');chat.style.setProperty('--vzon-visual-top',top+'px');lastVisualViewportHeight=height;if(keyboardOpen&&keepLatestOnKeyboard)requestAnimationFrame(()=>{const host=$('messages');if(host){host.scrollTop=host.scrollHeight;requestAnimationFrame(()=>{host.scrollTop=host.scrollHeight})}})}
 updateChatVisualViewport();window.addEventListener('resize',updateChatVisualViewport,{passive:true});if(window.visualViewport){window.visualViewport.addEventListener('resize',updateChatVisualViewport,{passive:true});window.visualViewport.addEventListener('scroll',updateChatVisualViewport,{passive:true})}
-function save(){try{const persisted=JSON.parse(JSON.stringify(state));for(const contact of (persisted.contacts||[]))for(const message of (contact.messages||[]))if(message.remote&&message.mediaId){message.url='';message.mediaAttempted=false;delete message.mediaLoading;}localStorage.setItem(KEY,JSON.stringify(persisted))}catch(e){toast('Storage is full. Remove large attachments or export your data.')}}
+function save(){try{const persisted=JSON.parse(JSON.stringify(state));for(const contact of (persisted.contacts||[]))for(const message of (contact.messages||[])){if(message.remote&&message.mediaId){message.url='';message.mediaAttempted=false;delete message.mediaLoading;}delete message.e2eeDescriptor;}localStorage.setItem(KEY,JSON.stringify(persisted))}catch(e){toast('Storage is full. Remove large attachments or export your data.')}}
 function toast(msg){let el=$('toast');if(!el){el=document.createElement('div');el.id='toast';el.style.cssText='position:absolute;z-index:30;bottom:90px;left:16px;right:16px;background:var(--surface3);border:1px solid var(--line);padding:12px 14px;border-radius:12px;text-align:center;font-size:12px';$('app').append(el)}el.textContent=msg;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.display='none',2400)}
 function theme(){document.documentElement.classList.add('theme-switching');let palette=state.colorPalette||'rose',appearance=state.appearance||'dark';let mode=appearance;if(mode==='system')mode=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';let t=palette==='rose'?(mode==='light'?'light':'dark'):`${palette==='mono'?'mono':palette}-${mode}`;document.documentElement.dataset.theme=t;document.documentElement.dataset.previewMode=mode;document.querySelectorAll('.palette-preview').forEach(el=>el.dataset.mode=mode);let meta=document.querySelector('meta[name="theme-color"]');if(meta){const colors={'dark':'#080706','light':'#eee9e1','olive-dark':'#050704','olive-light':'#f0f0e7','mono-dark':'#080808','mono-light':'#f2f2f2'};meta.content=colors[t]||'#080706'}document.querySelectorAll('[data-palette]').forEach(b=>b.classList.toggle('selected',b.dataset.palette===palette));document.querySelectorAll('[data-appearance]').forEach(b=>b.classList.toggle('selected',b.dataset.appearance===appearance));requestAnimationFrame(()=>requestAnimationFrame(()=>document.documentElement.classList.remove('theme-switching')))}
 let modalCycle=0;function resetModalMotion(){const m=$('modal');m.classList.remove('dragging','sheet-dismiss','sheet-snapback');m.style.removeProperty('transform');m.style.removeProperty('opacity');m.style.removeProperty('transition')}function modal(html){const cycle=++modalCycle,back=$('modalBack'),m=$('modal');resetModalMotion();back.classList.remove('show','opening','closing','crop-editor-open','profile-sheet');m.innerHTML='<div class="sheet-grab" aria-label="Swipe down to close"><span></span></div>'+html;back.classList.add('profile-sheet','opening');void back.offsetWidth;requestAnimationFrame(()=>{if(cycle!==modalCycle)return;back.classList.add('show');back.classList.remove('opening')})}$('modalBack').addEventListener('click',e=>{if(e.target===$('modalBack'))closeModal()});function closeModal(fromSwipe=false){const cycle=++modalCycle,back=$('modalBack'),m=$('modal');if(!fromSwipe)resetModalMotion();else{m.classList.remove('dragging','sheet-snapback');m.classList.add('sheet-dismiss')}back.classList.remove('show','opening');back.classList.add('closing');setTimeout(()=>{if(cycle!==modalCycle)return;resetModalMotion();back.classList.remove('closing','crop-editor-open','profile-sheet');$('modal').innerHTML=''},500)}
@@ -822,15 +822,72 @@ $('createGroupBtn').onclick=showCreateGroup;$('addPersonBtn').onclick=showAddPer
 $('searchPeople').addEventListener('input',renderPeople);
 $('searchChats').addEventListener('input',()=>{renderChats();$('clearChatSearch').hidden=!$('searchChats').value});$('clearChatSearch').onclick=()=>{$('searchChats').value='';$('clearChatSearch').hidden=true;renderChats();$('searchChats').focus()};
 function renderCalls(){$('callHistory').innerHTML=state.calls.length?state.calls.map(c=>{let start=new Date(c.time),end=c.endedAt?new Date(c.endedAt):null,duration=c.duration!=null?Math.max(0,Math.floor(c.duration)):(end?Math.max(0,Math.floor((end-start)/1000)):null),dur=duration==null?'Not ended':`${Math.floor(duration/60)}m ${duration%60}s`;return `<div class="row call-history-row">${avatarMarkup(state.contacts.find(x=>x.id===c.contactId)||{name:c.name,photo:''})}<span class="rowmain"><strong>${esc(c.name)} · ${esc(c.kind||'voice')} call</strong><small>${c.direction==='Incoming'?'Incoming':'Outgoing'} · ${start.toLocaleDateString()} ${start.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</small><small>${end?'Ended '+end.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):(c.id===activeCallId?'In progress':'End time unavailable')} · ${dur}</small></span><div class="call-row-actions"><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="voice" aria-label="Audio call">${iconSvg('phone')}</button><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="video" aria-label="Video call">${iconSvg('video')}</button></div></div>`}).join(''):'<div class="empty"><div class="glyph">⌕</div><h2>No calls yet</h2><p>Your call history will appear here.</p></div>';$('callHistory').querySelectorAll('[data-call-again]').forEach(b=>b.onclick=()=>{let c=state.contacts.find(x=>x.id===b.dataset.callAgain);if(c){openChat(c.id);startCall(b.dataset.kind)}})}
-function renderSettings(){$('settingsProfile').innerHTML=`<button class="row" id="editMyProfile" style="padding:0;width:100%;text-align:left;background:transparent">${avatarMarkup(state.profile,'')}<span class="rowmain"><strong>${esc(state.profile.name)}</strong><small>@${esc(state.profile.handle)}</small><small>${esc(state.profile.id)}</small></span><span class="badge">Edit profile</span></button>`;$('editMyProfile').onclick=editProfile;$('prefPreviews').checked=state.settings.showPreviews;$('prefTimestamps').checked=state.settings.showTimestamps;$('prefTyping').checked=state.settings.showTyping!==false;$('prefMotion').checked=state.settings.reduceMotion;document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);[['prefPreviews','showPreviews'],['prefTimestamps','showTimestamps'],['prefTyping','showTyping'],['prefMotion','reduceMotion']].forEach(([id,key])=>$(id).onchange=e=>{state.settings[key]=e.target.checked;save();document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);if(key==='showTyping'&&!e.target.checked){setChatTypingHeader(false);for(const id of [...backgroundTypingSockets.keys()])closeBackgroundTypingSocket(id)}else if(key==='showTyping'&&e.target.checked){for(const contact of state.contacts)if(String(contact.id)!==String(current))connectBackgroundTyping(contact)}renderChats()});document.querySelectorAll('[data-palette]').forEach(b=>b.onclick=()=>{state.colorPalette=b.dataset.palette;save();theme()});document.querySelectorAll('[data-appearance]').forEach(b=>b.onclick=()=>{state.appearance=b.dataset.appearance;save();theme()});theme()}
+function renderSettings(){
+ const fingerprint=e2eeClient?.getLocalFingerprint?.()||'';
+ const formattedFingerprint=fingerprint?fingerprint.match(/.{1,4}/g).join(' '):(e2eeInitError?'E2EE unavailable: '+String(e2eeInitError.message||e2eeInitError):'E2EE setup is not ready on this device.');
+ $('settingsProfile').innerHTML=`<button class="row" id="editMyProfile" style="padding:0;width:100%;text-align:left;background:transparent">${avatarMarkup(state.profile,'')}<span class="rowmain"><strong>${esc(state.profile.name)}</strong><small>@${esc(state.profile.handle)}</small><small>${esc(state.profile.id)}</small></span><span class="badge">Edit profile</span></button><div class="setting" style="margin-top:16px"><div><strong>End-to-end encryption fingerprint</strong><small>${esc(formattedFingerprint)}</small><small>Compare this fingerprint with your other device before trusting it on a new device.</small></div><button class="secondary" id="copyE2eeFingerprint" ${fingerprint?'':'disabled'}>Copy</button></div>`;
+ $('editMyProfile').onclick=editProfile;
+ $('copyE2eeFingerprint').onclick=async()=>{if(!fingerprint)return;try{await navigator.clipboard.writeText(fingerprint);toast('E2EE fingerprint copied.')}catch{window.prompt('Copy your E2EE fingerprint:',fingerprint)}};
+ $('prefPreviews').checked=state.settings.showPreviews;$('prefTimestamps').checked=state.settings.showTimestamps;$('prefTyping').checked=state.settings.showTyping!==false;$('prefMotion').checked=state.settings.reduceMotion;document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);
+ [['prefPreviews','showPreviews'],['prefTimestamps','showTimestamps'],['prefTyping','showTyping'],['prefMotion','reduceMotion']].forEach(([id,key])=>$(id).onchange=e=>{state.settings[key]=e.target.checked;save();document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);if(key==='showTyping'&&!e.target.checked){setChatTypingHeader(false);for(const id of [...backgroundTypingSockets.keys()])closeBackgroundTypingSocket(id)}else if(key==='showTyping'&&e.target.checked){for(const contact of state.contacts)if(String(contact.id)!==String(current))connectBackgroundTyping(contact)}renderChats()});
+ document.querySelectorAll('[data-palette]').forEach(b=>b.onclick=()=>{state.colorPalette=b.dataset.palette;save();theme()});document.querySelectorAll('[data-appearance]').forEach(b=>b.onclick=()=>{state.appearance=b.dataset.appearance;save();theme()});theme()
+}
 function renderAll(){renderChats();renderPeople();renderCalls();if(tab==='settings')renderSettings()}
 const REMOTE_MESSAGE_PREFIX='vzon-plain-v1:';
 function isRemoteUserContact(c){return !!c&&!c.isGroup&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(c.id||''))}
-function encodeRemoteText(value){const bytes=new TextEncoder().encode(value);let binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return REMOTE_MESSAGE_PREFIX+btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function decodeRemoteText(value){if(typeof value!=='string'||!value.startsWith(REMOTE_MESSAGE_PREFIX))return null;try{let s=value.slice(REMOTE_MESSAGE_PREFIX.length).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const binary=atob(s),bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));return new TextDecoder().decode(bytes)}catch{return null}}
 async function chatApi(path,options={}){if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');const headers={...(options.headers||{}),Authorization:'Bearer '+authToken};if(options.body)headers['Content-Type']='application/json';const response=await fetch(path,{...options,cache:'no-store',headers});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}return data}
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
-function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}if(decoded.startsWith('vzon-sticker-v1:')){try{const meta=JSON.parse(decoded.slice(16));return {...base,type:'sticker',text:String(meta.emoji||''),stickerUrl:''}}catch{return null}}if(decoded.startsWith('vzon-reaction-v1:')){try{const meta=JSON.parse(decoded.slice(17));return {...base,type:'reaction',targetMessageId:String(meta.targetMessageId||''),emoji:meta.emoji?String(meta.emoji):null}}catch{return null}}return {...base,type:'text',text:decoded}}
+async function remoteMessageFromRow(row){
+ const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';
+ let decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null),e2ee=false;
+ if(decoded===null&&stored.trim().startsWith('{')){
+  try{
+   const envelope=JSON.parse(stored);
+   if(envelope?.version===1&&envelope.protocol==='vzon-olm-v1'&&Array.isArray(envelope.envelopes)){
+    if(!e2eeClient)throw new Error('This device has no active E2EE session.');
+    try{
+     decoded=await e2eeClient.openIncomingMessage(envelope,String(row.senderId));
+    }catch(openError){
+     if(String(openError.message||'').includes('Untrusted sender device')){
+      const owner=String(row.senderId)===String(state.profile.id)?'your other devices':'this contact';
+      await ensureE2EETrustForUser(String(row.senderId),owner,String(envelope.senderDeviceId||''));
+      decoded=await e2eeClient.openIncomingMessage(envelope,String(row.senderId));
+     }else throw openError;
+    }
+    e2ee=true;
+   }
+  }catch(error){
+   let created=String(row.createdAt||'');if(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?$/.test(created))created=created.replace(' ','T')+'Z';
+   let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();
+   return {id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null,type:'text',text:'Unable to decrypt this end-to-end encrypted message on this device.',e2ee:true,decryptError:true};
+  }
+ }
+ if(decoded===null)return null;
+ let created=String(row.createdAt||'');if(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?$/.test(created))created=created.replace(' ','T')+'Z';
+ let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();
+ const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null,e2ee};
+ if(e2ee){
+  try{
+   const payload=JSON.parse(decoded);
+   if(payload?.version===1&&payload.kind==='text')return {...base,type:'text',text:String(payload.text||''),replyTo:payload.replyTo?String(payload.replyTo):null};
+   if(payload?.version===1&&payload.kind==='sticker')return {...base,type:'sticker',text:String(payload.emoji||''),stickerUrl:''};
+   if(payload?.version===1&&payload.kind==='reaction')return {...base,type:'reaction',targetMessageId:String(payload.targetMessageId||''),emoji:payload.emoji?String(payload.emoji):null};
+   if(payload?.version===1&&payload.kind==='attachment'){
+    const mime=String(payload.mimeType||'application/octet-stream').toLowerCase();
+    let type=payload.type||'file';
+    if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';
+    if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';
+    return {...base,type,mediaId:String(payload.mediaId||''),name:String(payload.fileName||'Attachment'),mime,size:Number(payload.byteSize)||0,duration:payload.duration||'',url:'',encryptedAttachment:true,e2eeDescriptor:payload};
+   }
+   if(payload?.version===1&&payload.kind==='attachment'&&typeof payload.mediaId==='string')return {...base,type:payload.type==='voice'?'voice':payload.type==='image'?'image':'file',mediaId:payload.mediaId,name:String(payload.fileName||'Attachment'),mime:String(payload.mimeType||'application/octet-stream'),size:Number(payload.byteSize)||0,duration:String(payload.duration||''),url:'',e2ee:true,encryptedAttachment:payload};
+  }catch{}
+ }
+ if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}
+ if(decoded.startsWith('vzon-sticker-v1:')){try{const meta=JSON.parse(decoded.slice(16));return {...base,type:'sticker',text:String(meta.emoji||''),stickerUrl:''}}catch{return null}}
+ if(decoded.startsWith('vzon-reaction-v1:')){try{const meta=JSON.parse(decoded.slice(17));return {...base,type:'reaction',targetMessageId:String(meta.targetMessageId||''),emoji:meta.emoji?String(meta.emoji):null}}catch{return null}}
+ return {...base,type:'text',text:decoded}
+}
 let mediaCacheDbPromise=null;
 function openMediaCache(){
  if(!('indexedDB' in window))return Promise.resolve(null);
@@ -863,6 +920,11 @@ async function loadRemoteMedia(message,force=false){
  if(message.mediaAttempted&&!force)return message;
  message.mediaAttempted=true;message.mediaError='';
  message.mediaLoading=(async()=>{
+  if(message.encryptedAttachment){
+   if(!e2eeClient||!message.e2eeDescriptor)throw new Error('Encrypted attachment key is unavailable on this device.');
+   const decrypted=await e2eeClient.openAttachmentDescriptor(message.e2eeDescriptor);
+   return applyLoadedMedia(message,decrypted.blob,decrypted.mimeType,decrypted.fileName);
+  }
   const cached=await Promise.race([readCachedMedia(message.mediaId).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),1200))]);
   if(cached?.blob?.size){
    const mime=String(cached.mime||message.mime||cached.blob.type||'application/octet-stream').toLowerCase();
@@ -872,12 +934,19 @@ async function loadRemoteMedia(message,force=false){
   try{
    const response=await fetch('/api/media/'+encodeURIComponent(message.mediaId),{method:'GET',cache:'no-store',headers:{Authorization:'Bearer '+authToken},signal:controller.signal});
    if(!response.ok){let detail={};try{detail=await response.json()}catch(_){}throw new Error(detail.error||'Media download failed ('+response.status+').')}
-   const blob=await response.blob();
-   if(!blob.size)throw new Error('The server returned an empty attachment.');
-   if(blob.size>1048576)throw new Error('The attachment exceeds the 1 MB limit.');
-   const mime=String(response.headers.get('Content-Type')||message.mime||blob.type||'application/octet-stream').split(';')[0].toLowerCase();
-   if(!/^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i.test(mime))throw new Error('The server returned an unsupported media type.');
-   let fileName=message.name||'Attachment';try{fileName=decodeURIComponent(response.headers.get('X-Vzon-File-Name')||fileName)}catch(_){}
+   const serverBlob=await response.blob();
+   if(!serverBlob.size)throw new Error('The server returned an empty attachment.');
+   if(serverBlob.size>1048576)throw new Error('The attachment exceeds the 1 MB limit.');
+   let blob=serverBlob,mime=String(response.headers.get('Content-Type')||message.mime||serverBlob.type||'application/octet-stream').split(';')[0].toLowerCase();
+   let fileName=message.name||'Attachment';
+   if(message.encryptedAttachment){
+    if(!e2eeClient)throw new Error('E2EE is not initialized on this device.');
+    const opened=await e2eeClient.openAttachmentDescriptor(message.encryptedAttachment,await serverBlob.arrayBuffer());
+    blob=opened.blob;mime=opened.mimeType;fileName=opened.fileName;
+   }else{
+    try{fileName=decodeURIComponent(response.headers.get('X-Vzon-File-Name')||fileName)}catch(_){}
+   }
+   if(!/^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i.test(mime))throw new Error('The decrypted attachment has an unsupported media type.');
    writeCachedMedia(message.mediaId,blob,mime,fileName).catch(error=>console.warn('Local media cache unavailable:',error));
    return applyLoadedMedia(message,blob,mime,fileName);
   }catch(error){if(error.name==='AbortError')throw new Error('Media download timed out. Tap to retry.');throw error}
@@ -893,7 +962,7 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
   let conversationId=knownConversationId||await ensureRemoteConversation(c),data;
   try{data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
   catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
-  const remote=(Array.isArray(data.messages)?data.messages:[]).map(remoteMessageFromRow).filter(Boolean),reactionEvents=remote.filter(message=>message.type==='reaction');
+  const remote=(await Promise.all((Array.isArray(data.messages)?data.messages:[]).map(remoteMessageFromRow))).filter(Boolean),reactionEvents=remote.filter(message=>message.type==='reaction');
   const byId=new Map((c.messages||[]).filter(message=>message.type!=='reaction').map(m=>[String(m.id),m]));let changed=false;
   for(const message of remote.filter(item=>item.type!=='reaction')){
    const key=String(message.id),existing=byId.get(key);
@@ -1033,7 +1102,7 @@ async function syncRemoteConversations(){
   for(const row of (inboxData.messages||[])){
    const target=directTargets.find(item=>item.conversationId===String(row.conversationId||''));
    if(!target)continue;
-   const message=remoteMessageFromRow(row);
+   const message=await remoteMessageFromRow(row);
    if(!message)continue;
    const contact=target.contact;
    if(!Array.isArray(contact.messages))contact.messages=[];
@@ -1087,7 +1156,7 @@ let chatSyncTimer=null;
 let initialChatPositionFor=null;
 
 function startChatSync(){if(chatSyncTimer)clearInterval(chatSyncTimer);syncRemoteConversations();chatSyncTimer=setInterval(syncRemoteConversations,4000)}
-function openChat(id){let c=state.contacts.find(x=>x.id===id);if(!c)return;if(String(current)!==String(id))closeTypingSocket();current=id;tab='chats';closeBackgroundTypingSocket(id);const desktop=isDesktopLayout();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',desktop&&s.id==='chatsScreen'));$('chatScreen').classList.add('active');$('desktopEmptyState')?.classList.add('hidden');document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.tab==='chats'));$('messages').scrollTop=0;initialChatPositionFor=String(id);$('chatAvatar').innerHTML=c.photo?`<img src="${c.photo}" alt="">`:avatarFallbackMarkup(c);$('chatAvatar').classList.toggle('no-photo',!c.photo);$('chatAvatar').classList.toggle('has-photo',!!c.photo);$('chatName').textContent=c.name;$('chatHandle').textContent=c.isGroup?'Group · '+(c.members?.length||0)+' members':'';setChatTypingHeader(false);renderChatPresence(c);$('voiceCallBtn').style.display=c.isGroup?'none':'grid';$('videoCallBtn').style.display=c.isGroup?'none':'grid';renderMessages();if(isRemoteUserContact(c)){refreshRemoteMessages(c,false).catch(error=>toast(error.message));ensureRemoteConversation(c).then(()=>connectTyping(c)).catch(error=>console.warn('V.ZON typing setup failed:',error))}}
+function openChat(id){let c=state.contacts.find(x=>x.id===id);if(!c)return;if(String(current)!==String(id))closeTypingSocket();current=id;const composer=$('messageInput');if(composer&&!composer.value.trim()&&c.pendingE2EE?.text){composer.value=c.pendingE2EE.text;composer.style.height='42px';updateComposerAction()}tab='chats';closeBackgroundTypingSocket(id);const desktop=isDesktopLayout();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',desktop&&s.id==='chatsScreen'));$('chatScreen').classList.add('active');$('desktopEmptyState')?.classList.add('hidden');document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.tab==='chats'));$('messages').scrollTop=0;initialChatPositionFor=String(id);$('chatAvatar').innerHTML=c.photo?`<img src="${c.photo}" alt="">`:avatarFallbackMarkup(c);$('chatAvatar').classList.toggle('no-photo',!c.photo);$('chatAvatar').classList.toggle('has-photo',!!c.photo);$('chatName').textContent=c.name;$('chatHandle').textContent=c.isGroup?'Group · '+(c.members?.length||0)+' members':'';setChatTypingHeader(false);renderChatPresence(c);$('voiceCallBtn').style.display=c.isGroup?'none':'grid';$('videoCallBtn').style.display=c.isGroup?'none':'grid';renderMessages();if(isRemoteUserContact(c)){refreshRemoteMessages(c,false).catch(error=>toast(error.message));ensureRemoteConversation(c).then(()=>connectTyping(c)).catch(error=>console.warn('V.ZON typing setup failed:',error))}}
 function back(){closeTypingSocket();current=null;$('chatScreen').classList.remove('active');setTab('chats');for(const contact of state.contacts)connectBackgroundTyping(contact)}$('backChats').onclick=back;
 function formatMediaSize(bytes){const n=Number(bytes)||0;if(n<=0)return 'Size unavailable';return n<1024?(n+' B'):n<1048576?((n/1024).toFixed(1)+' KB'):((n/1048576).toFixed(2)+' MB')}function formatVoiceDuration(value){const raw=String(value||'');if(/^\d+(?:\.\d+)?s$/.test(raw)){const n=Math.max(0,Math.floor(parseFloat(raw)));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}return raw||'0:00'}
 function syncReceiptOnly(oldNode,nextNode){
@@ -1148,8 +1217,39 @@ const initialPosition=initialChatPositionFor===String(current)&&c.messages.lengt
  const host=$('messages');if(!host)return;let pressTimer=null,startX=0,startY=0,target=null,moved=false,lastTap={id:null,time:0};
  function popovers(){let root=$('messagePopover');if(!root){root=document.createElement('div');root.id='messagePopover';root.className='message-popover';document.body.append(root)}return root}
  function close(){popovers().classList.remove('show')}
- async function setReaction(id,emoji){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;const previous=Array.isArray(m.reactions)?m.reactions.slice():[];m.reactions=previous.filter(r=>r.from!=='me');if(emoji)m.reactions.push({emoji,from:'me'});delete m.reaction;let host=$('messages'),oldTop=host.scrollTop;save();renderMessages();requestAnimationFrame(()=>{host.scrollTop=oldTop});close();if(isRemoteUserContact(c)&&m.remote){try{const conversationId=await ensureRemoteConversation(c);await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId:rand(),encryptedContent:encodeRemoteText('vzon-reaction-v1:'+JSON.stringify({targetMessageId:String(id),emoji:emoji||null})),contentType:'reaction'})})}catch(error){m.reactions=previous;save();if(current===c.id)renderMessages();toast('Reaction could not be synced: '+(error.message||'connection failed'))}}}
- function toggleHeart(id){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;let rs=Array.isArray(m.reactions)?m.reactions:[];let mine=rs.find(r=>r.from==='me');if(mine?.emoji==='❤️')setReaction(id,null);else setReaction(id,'❤️')}
+ async function setReaction(id,emoji){
+ let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;
+ if(m.pendingReactionE2EE&&m.pendingReactionE2EE.emoji!==(emoji||null)){toast('A previous encrypted reaction is still pending. Retry that reaction before changing it.');return;}
+ const previous=Array.isArray(m.reactions)?m.reactions.slice():[];
+ m.reactions=previous.filter(r=>r.from!=='me');if(emoji)m.reactions.push({emoji,from:'me'});delete m.reaction;
+ let host=$('messages'),oldTop=host.scrollTop;save();renderMessages();requestAnimationFrame(()=>{host.scrollTop=oldTop});close();
+ if(isRemoteUserContact(c)&&m.remote){
+  try{
+   await ensureE2EETrustForUser(c.id,c.name||'this contact');await ensureE2EETrustForUser(state.profile.id,'your other devices');
+   const conversationId=await ensureRemoteConversation(c);
+   const pending=m.pendingReactionE2EE?.emoji===(emoji||null)?m.pendingReactionE2EE:null;
+   const clientMessageId=pending?.clientMessageId||rand();
+   if(!pending){m.pendingReactionE2EE={emoji:emoji||null,clientMessageId,encryptedContent:''};save();}
+   const activePending=m.pendingReactionE2EE;
+   if(!activePending.encryptedContent){
+    activePending.encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(
+     String(c.id),JSON.stringify({version:1,kind:'reaction',targetMessageId:String(id),emoji:emoji||null}),clientMessageId
+    ));
+    save();
+   }
+   const encryptedContent=activePending.encryptedContent;
+   await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{
+    method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:'reaction'})
+   });
+   await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
+   delete m.pendingReactionE2EE;save();
+  }catch(error){
+   m.reactions=previous;save();if(current===c.id)renderMessages();
+   toast('Reaction could not be synced: '+(error.message||'connection failed'));
+  }
+ }
+}
+function toggleHeart(id){let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;let rs=Array.isArray(m.reactions)?m.reactions:[];let mine=rs.find(r=>r.from==='me');if(mine?.emoji==='❤️')setReaction(id,null);else setReaction(id,'❤️')}
  function show(b){let id=b.dataset.messageId,c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;let root=popovers(),r=b.getBoundingClientRect();let hasMine=(Array.isArray(m.reactions)?m.reactions:[]).some(x=>x.from==='me')||!!m.reaction;
  root.innerHTML=`<div class="reaction-float"><div class="reaction-row">${['❤️','👍','😂','🥹','🔥','✨'].map(e=>`<button type="button" data-react="${e}">${e}</button>`).join('')}<button type="button" id="allEmoji" aria-label="Choose any emoji">＋</button></div></div><div class="action-float"><div class="message-actions"><button data-action="reply">Reply</button><button data-action="copy">Copy</button><button data-action="forward">Forward</button>${hasMine?'<button data-action="remove">Remove reaction</button>':''}</div><div class="emoji-keyboard" hidden><input id="emojiEntry" inputmode="text" placeholder="Type or paste any emoji…" aria-label="Type any emoji"><button id="applyEmoji">React</button><div class="emoji-picker-grid">${Array.from('😀😃😄😁😆😅😂🤣🥹😊😍🥰😘😎🤔🙃😉😴😭😡🤯🥳😇🤗🤝🙏👏🙌👍👎👌✌️🤞🫶❤️🧡💛💚💙💜🖤🤍🤎💔🔥✨🎉💯👀🌹').map(e=>`<button type="button" data-react="${e}">${e}</button>`).join('')}</div></div></div>`;
  root.classList.add('show');root.style.visibility='hidden';
@@ -1266,7 +1366,65 @@ function editProfile(){
 }
 function fileData(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function optimizePhoto(file,maxSide=2048,quality=.92){return new Promise((resolve,reject)=>{let reader=new FileReader();reader.onerror=reject;reader.onload=()=>{let img=new Image();img.onerror=reject;img.onload=()=>{let scale=Math.min(1,maxSide/Math.max(img.width,img.height)),w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale)),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;let ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,w,h);resolve(canvas.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
-async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';let conversationId=await ensureRemoteConversation(c),uploaded;try{uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};const clientMessageId=rand();let sent;try{sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=URL.createObjectURL(blob);message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;writeCachedMedia(message.mediaId,blob,mimeType,fileName).catch(error=>console.warn('Local media cache unavailable:',error));c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages();renderChats();toast('Media sent.');}
+async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
+ if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');
+ if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
+ if(blob.size>1048560)throw new Error('Media must be 1 MB or smaller before encryption.');
+ await ensureE2EETrustForUser(c.id,c.name||'this contact');
+ await ensureE2EETrustForUser(state.profile.id,'your other devices');
+ const fingerprintInput=new Blob([String(type||'file'),'\\0',String(fileName||'Attachment'),'\\0',String(mimeType||blob.type||'application/octet-stream'),'\\0',String(duration||''),'\\0',blob]);
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await fingerprintInput.arrayBuffer()));
+ const fingerprint=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+ if(c.pendingMediaE2EE&&c.pendingMediaE2EE.fingerprint!==fingerprint){
+  throw new Error('A previous encrypted attachment is still pending. Retry it with the same file before sending another attachment.');
+ }
+ let pending=c.pendingMediaE2EE?.fingerprint===fingerprint?c.pendingMediaE2EE:null;
+ if(!pending){
+  pending={fingerprint,clientMessageId:rand(),mediaId:'',descriptorLocal:null,encryptedContent:''};
+  c.pendingMediaE2EE=pending;save();
+ }
+ let conversationId=await ensureRemoteConversation(c);
+ if(!pending.mediaId||!pending.descriptorLocal){
+  const namedFile=new File([blob],String(fileName||'Attachment'),{type:String(mimeType||blob.type||'application/octet-stream')});
+  const prepared=await e2eeClient.prepareAttachment(namedFile);
+  let uploaded;
+  try{
+   uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify(prepared.upload)});
+  }catch(error){
+   if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);
+   uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify(prepared.upload)});
+  }
+  const descriptor={...prepared.descriptor,mediaId:String(uploaded.mediaId),type:String(type||'file'),duration:String(duration||'')};
+  pending.mediaId=String(uploaded.mediaId);
+  pending.descriptorLocal=await e2eeClient.encryptLocal(JSON.stringify(descriptor));
+  save();
+ }
+ const descriptor=JSON.parse(await e2eeClient.decryptLocal(pending.descriptorLocal));
+ if(!pending.encryptedContent){
+  pending.encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(
+   String(c.id),JSON.stringify(descriptor),pending.clientMessageId
+  ));
+  save();
+ }
+ let sent;
+ try{
+  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{
+   method:'POST',body:JSON.stringify({clientMessageId:pending.clientMessageId,encryptedContent:pending.encryptedContent,contentType:'file'})
+  });
+ }catch(error){
+  if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);
+  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{
+   method:'POST',body:JSON.stringify({clientMessageId:pending.clientMessageId,encryptedContent:pending.encryptedContent,contentType:'file'})
+  });
+ }
+ const message=await remoteMessageFromRow(sent.message);
+ if(!message)throw new Error('The server saved the encrypted attachment but could not confirm its message.');
+ await e2eeClient.acknowledgeOutgoingMessage(pending.clientMessageId);
+ delete c.pendingMediaE2EE;
+ c.remoteConversationId=conversationId;c.remote=true;
+ c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+ save();renderMessages();renderChats();toast('End-to-end encrypted media sent.');
+}
 async function resolveRemoteUserContact(c){
  if(!c||c.isGroup)return false;
  if(isRemoteUserContact(c))return true;
@@ -1281,16 +1439,52 @@ async function resolveRemoteUserContact(c){
  save();renderChats();renderPeople();
  return true;
 }
+async function ensureE2EETrustForUser(userId,label,targetDeviceId=''){
+ if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
+ const devices=await e2eeClient.getDeviceBundles(String(userId),{identityOnly:true,deviceId:targetDeviceId||''});
+ if(String(userId)!==String(state.profile.id)&&!devices.length)throw new Error('This contact has not set up an encryption identity on any device yet.');
+ for(const device of devices){
+  if(device.trusted)continue;
+  const fingerprint=device.fingerprint.match(/.{1,4}/g).join(' ');
+  const answer=window.prompt('Verify the encryption identity for '+(label||'this device')+' ('+(device.deviceName||device.deviceId)+'). Compare this fingerprint with the one shown in that device’s V.ZON Settings. Enter the exact fingerprint to trust it:\\n\\n'+fingerprint);
+  if(answer===null)throw new Error('Message cancelled. The device identity has not been verified.');
+  await e2eeClient.trustDevice(device.deviceId,answer);
+ }
+}
 async function sendText(){
  const input=$('messageInput'),text=input.value.trim();
  if(!text||!current)return;
  const c=state.contacts.find(x=>String(x.id)===String(current));
  if(!c)return;
- const clientMessageId=crypto.randomUUID();
- const encryptedContent=encodeRemoteText(text);
+ if(c.pendingE2EE&&c.pendingE2EE.text!==text){
+  input.value=c.pendingE2EE.text;input.style.height='42px';updateComposerAction();
+  toast('A previous encrypted message is still pending. Retry it before sending another message.');
+  return;
+ }
+ const retry=c.pendingE2EE?.text===text?c.pendingE2EE:null;
+ const clientMessageId=retry?.clientMessageId||crypto.randomUUID();
+ const replyId=retry?.replyId??replyTarget?.id??null;
+ let encryptedContent=retry?.encryptedContent||'';
+ try{
+  if(!isRemoteUserContact(c))await resolveRemoteUserContact(c);
+  if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
+  await ensureE2EETrustForUser(c.id,c.name||'this contact');
+  await ensureE2EETrustForUser(state.profile.id,'your other devices');
+  await ensureRemoteConversation(c);
+  if(!c.pendingE2EE){c.pendingE2EE={clientMessageId,text,replyId,encryptedContent:''};save();}
+  if(!encryptedContent){
+   const payload=await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify({version:1,kind:'text',text,replyTo:replyId?String(replyId):null}),clientMessageId);
+   encryptedContent=JSON.stringify(payload);
+   c.pendingE2EE={clientMessageId,text,replyId,encryptedContent};
+   save();
+  }
+ }catch(error){
+  console.error('V.ZON E2EE preparation failed:',error);
+  toast(error.message||'Message could not be encrypted.');
+  return;
+ }
  const pendingId='pending-'+clientMessageId;
- const replyId=replyTarget?.id||null;
- const pending={id:pendingId,clientMessageId,from:'me',type:'text',text,time:Date.now(),remote:true,pending:true};
+ const pending={id:pendingId,clientMessageId,from:'me',type:'text',text,time:Date.now(),remote:true,pending:true,e2ee:true};
  if(replyId)pending.replyTo=replyId;
  c.messages.push(pending);
  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
@@ -1301,7 +1495,7 @@ async function sendText(){
   const result=await chatApi('/api/messages/send',{
    method:'POST',
    body:JSON.stringify({
-    peerUserId:isRemoteUserContact(c)?String(c.id):'',
+    peerUserId:String(c.id),
     peerUsername:String(c.handle||'').trim().replace(/^@/,'').toLowerCase(),
     clientMessageId,encryptedContent,contentType:'text'
    })
@@ -1318,10 +1512,12 @@ async function sendText(){
   if(!result?.success||!result?.conversationId||!result?.message?.id||
      result.message.clientMessageId!==clientMessageId||
      result.message.conversationId!==result.conversationId){
-   throw new Error('The server did not confirm that this exact message was saved.');
+   throw new Error('The server did not confirm that this exact encrypted message was saved.');
   }
-  const message=remoteMessageFromRow(result.message);
-  if(!message)throw new Error('The server saved the message but returned an unreadable message.');
+  const message=await remoteMessageFromRow(result.message);
+  if(!message)throw new Error('The server saved the message but returned an unreadable encrypted message.');
+  await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
+  delete c.pendingE2EE;
   if(replyId)message.replyTo=replyId;
   c.remoteConversationId=result.conversationId;c.remote=true;
   c.messages=c.messages.filter(m=>m.id!==pendingId&&m.clientMessageId!==clientMessageId);
@@ -1333,8 +1529,8 @@ async function sendText(){
   c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
   save();renderChats();if(current===c.id)renderMessages();
   if(!input.value.trim()){input.value=text;input.style.height='42px';updateComposerAction();}
-  console.error('V.ZON text send failed:',error);
-  toast(error.message||'Message could not be sent.');
+  console.error('V.ZON encrypted text send failed:',error);
+  toast(error.message||'Encrypted message could not be sent. Retry to resend the same encrypted envelope.');
  }
 }
 function updateReplyPreview(){let box=$('replyPreview');if(!box)return;box.hidden=!replyTarget;if(replyTarget){$('replyPreviewText').textContent=replyTarget.text||'Attachment';} }
@@ -1344,7 +1540,37 @@ $('cancelReply')?.addEventListener('click',()=>{replyTarget=null;updateReplyPrev
 function demoWav(){const rate=16000,duration=2.4,n=Math.floor(rate*duration),buffer=new ArrayBuffer(44+n*2),v=new DataView(buffer);const put=(o,str)=>{for(let i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i))};put(0,'RIFF');v.setUint32(4,36+n*2,true);put(8,'WAVE');put(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);put(36,'data');v.setUint32(40,n*2,true);for(let i=0;i<n;i++){let t=i/rate,env=Math.min(1,t*12,(duration-t)*10),f=180+65*Math.sin(2*Math.PI*.7*t),sample=(Math.sin(2*Math.PI*f*t)+.35*Math.sin(2*Math.PI*f*2.03*t))*0.22*env;v.setInt16(44+i*2,Math.max(-1,Math.min(1,sample))*32767,true)}let bytes=new Uint8Array(buffer),binary='';for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return 'data:audio/wav;base64,'+btoa(binary)}
 function addDemoVoice(){if(!current)return;let c=state.contacts.find(x=>x.id===current);if(!c)return;c.messages.push({id:rand(),from:'me',type:'voice',url:demoWav(),mime:'audio/wav',duration:'2s',demo:true,time:Date.now()});save();closeModal();renderMessages();renderChats();toast('Demo voice note added. This is a sample tone, not a real recording.')}
 $('attachBtn').onclick=()=>{modal(`<h3>Attach</h3><p>Choose what you want to share in this conversation.</p><div class="attach-sheet"><button class="attach-choice" id="pickPhotos">${iconSvg('image')}<strong>Photos & video</strong></button><button class="attach-choice" id="pickFiles">${iconSvg('file')}<strong>Document</strong></button><button class="attach-choice" id="demoVoice">${iconSvg('mic')}<strong>Demo voice note</strong></button></div><div class="modal-actions"><button class="secondary" id="closeAttach">Cancel</button></div>`);$('closeAttach').onclick=closeModal;$('pickPhotos').onclick=()=>{closeModal();$('fileInput').accept='image/*,video/*';$('fileInput').click()};$('pickFiles').onclick=()=>{closeModal();$('fileInput').accept='*/*';$('fileInput').click()};$('demoVoice').onclick=addDemoVoice};$('fileInput').onchange=async e=>{let f=e.target.files?.[0];if(!f||!current)return;let type=f.type.startsWith('image/')?'image':f.type.startsWith('video/')?'video':f.type.startsWith('audio/')?'voice':'file';try{let c=state.contacts.find(x=>x.id===current);if(!c)return;if(isRemoteUserContact(c)){if(f.size>1048576)throw new Error('Media must be 1 MB or smaller.');let blob,typeMime;if(type==='image'){let optimized=await optimizePhoto(f,1200,.78);blob=await (await fetch(optimized)).blob();typeMime='image/jpeg'}else{blob=f;typeMime=f.type||'application/octet-stream'}await uploadRemoteMedia(c,blob,f.name,typeMime,type)}else{if(f.size>8*1024*1024)throw new Error('Choose a file under 8 MB.');let url=type==='image'?await optimizePhoto(f,1200,.78):await fileData(f);c.messages.push({id:rand(),from:'me',type,url,name:f.name,mime:type==='image'?'image/jpeg':(f.type||'application/octet-stream'),size:f.size,time:Date.now()});save();renderMessages();renderChats();toast('Added to this local conversation.')}}catch(err){toast(err.message||'Could not send this file.')}e.target.value=''};
-async function sendSticker(st){if(!current)return;const c=state.contacts.find(item=>String(item.id)===String(current));if(!c)return;closeModal();try{if(isRemoteUserContact(c)){if(st.startsWith('data:image/')){const blob=await(await fetch(st)).blob();await uploadRemoteMedia(c,blob,'sticker.webp','image/webp','sticker');return}const conversationId=await ensureRemoteConversation(c);const sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId:rand(),encryptedContent:encodeRemoteText('vzon-sticker-v1:'+JSON.stringify({emoji:st})),contentType:'sticker'})});const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Sticker could not be confirmed by the server.');c.messages.push(message)}else c.messages.push({id:rand(),from:'me',type:'sticker',text:st.startsWith('data:image/')?'Custom sticker':st,stickerUrl:st.startsWith('data:image/')?st:'',time:Date.now()});save();renderMessages();renderChats()}catch(error){toast('Sticker could not be sent: '+(error.message||'connection failed'))}}
+async function sendSticker(st){
+ if(!current)return;
+ const c=state.contacts.find(item=>String(item.id)===String(current));if(!c)return;
+ if(c.pendingStickerE2EE&&c.pendingStickerE2EE.sticker!==st){toast('A previous encrypted sticker is still pending. Retry it before sending another sticker.');return;}
+ closeModal();
+ try{
+  if(isRemoteUserContact(c)){
+   if(st.startsWith('data:image/')){const blob=await(await fetch(st)).blob();await uploadRemoteMedia(c,blob,'sticker.webp','image/webp','sticker');return}
+   await ensureE2EETrustForUser(c.id,c.name||'this contact');
+   await ensureE2EETrustForUser(state.profile.id,'your other devices');
+   const conversationId=await ensureRemoteConversation(c);
+   let pending=c.pendingStickerE2EE?.sticker===st?c.pendingStickerE2EE:null;
+   const clientMessageId=pending?.clientMessageId||rand();
+   if(!pending){pending={sticker:st,clientMessageId,encryptedContent:''};c.pendingStickerE2EE=pending;save();}
+   if(!pending.encryptedContent){
+    pending.encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(
+     String(c.id),JSON.stringify({version:1,kind:'sticker',emoji:st}),clientMessageId
+    ));
+    save();
+   }
+   const sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{
+    method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:pending.encryptedContent,contentType:'sticker'})
+   });
+   const message=await remoteMessageFromRow(sent.message);
+   if(!message)throw new Error('Sticker could not be confirmed by the server.');
+   await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
+   delete c.pendingStickerE2EE;c.messages.push(message);
+  }else c.messages.push({id:rand(),from:'me',type:'sticker',text:st.startsWith('data:image/')?'Custom sticker':st,stickerUrl:st.startsWith('data:image/')?st:'',time:Date.now()});
+  save();renderMessages();renderChats()
+ }catch(error){toast('Sticker could not be sent: '+(error.message||'connection failed'))}
+}
 function openStickerTray(){modal(`<h3>Stickers</h3><p>Send a sticker or add your own image stickers.</p><div class="sticker-grid">${['❤️','😂','✨','🥹','👍','👀','🔥','🤍','🎉','🙌','🌙','💜','😎','🫶','☕'].map(s=>`<button class="sticker" data-sticker="${s}">${s}</button>`).join('')}${(state.customStickers||[]).map((s,i)=>`<button class="sticker custom-sticker-tile" data-custom-sticker="${i}"><img src="${s}" alt="Custom sticker"></button>`).join('')}</div><div class="sticker-add-row"><label class="secondary sticker-add" for="customStickerFile">＋ Add your sticker</label><input id="customStickerFile" type="file" accept="image/*" hidden></div><div class="modal-actions"><button class="secondary" id="closeStickers">Close</button></div>`);$('closeStickers').onclick=closeModal;$('modal').querySelectorAll('[data-sticker]').forEach(b=>b.onclick=()=>sendSticker(b.dataset.sticker));$('modal').querySelectorAll('[data-custom-sticker]').forEach(b=>b.onclick=()=>sendSticker(state.customStickers[Number(b.dataset.customSticker)]));$('customStickerFile').onchange=async e=>{let file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){toast('Choose an image file.');return}try{let bmp=await createImageBitmap(file),canvas=document.createElement('canvas'),scale=Math.min(1,512/Math.max(bmp.width,bmp.height));canvas.width=Math.round(bmp.width*scale);canvas.height=Math.round(bmp.height*scale);canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);let data=canvas.toDataURL('image/webp',.82);state.customStickers=state.customStickers||[];state.customStickers.push(data);save();openStickerTray()}catch(err){toast('Could not add that sticker image.')}}}
 $('stickerBtn').onclick=openStickerTray;
 let pressStartX=0,pressStartY=0,pressActive=false,recordLocked=false,releaseAfterStart=false,cancelAfterStart=false,recordStartPromise=null;
@@ -1463,8 +1689,19 @@ async function saveAccountKeys(identityPrivate,devicePrivate){
   });
 }
 
-      let authToken=null;
+      let authToken=null,e2eeClient=null,e2eeInitError=null;
 
+async function initializeE2EE(){
+ e2eeInitError=null;
+ if(!authToken||!state.account?.deviceId||!state.profile?.id)throw new Error('E2EE requires an authenticated account and device.');
+ const {createVzonE2EE}=await import('/e2ee-client.js');
+ e2eeClient=await createVzonE2EE({
+  authToken,
+  userId:String(state.profile.id),
+  deviceId:String(state.account.deviceId)
+ });
+ await e2eeClient.ensurePublished();
+}
 async function authenticateDevice(){
   if(!state.account?.deviceId) throw new Error('Device ID is missing.');
 
@@ -1522,6 +1759,13 @@ state.profile.id=String(meData.user.id);
 state.profile.handle=String(meData.user.username||state.profile.handle);
 state.profile.name=String(meData.user.displayName||state.profile.name);
 save();
+try{
+ await initializeE2EE();
+}catch(e2eeError){
+ e2eeClient=null;
+ e2eeInitError=e2eeError;
+ console.error('E2EE initialization failed; remote message sending remains disabled:',e2eeError);
+}
 
 console.log('V.ZON session verified:',meData);
   return result;

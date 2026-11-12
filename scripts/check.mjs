@@ -39,6 +39,18 @@ for (let index = 0; index < scriptTags.length; index += 1) {
 if (checked === 0) fail("No inline JavaScript blocks were found to validate.");
 else if (!process.exitCode) console.log("Frontend inline JavaScript syntax: OK (" + checked + " blocks)");
 
+const e2eeClient = readFileSync("public/e2ee-client.js", "utf8");
+const e2eeClientCheck = spawnSync(
+  process.execPath,
+  ["--input-type=module", "--check"],
+  { input: e2eeClient, encoding: "utf8" }
+);
+if (e2eeClientCheck.status !== 0) {
+  fail("E2EE browser client syntax check failed:\\n" + e2eeClientCheck.stderr);
+} else if (!process.exitCode) {
+  console.log("E2EE browser client syntax: OK");
+}
+
 const e2eeCheck = spawnSync(
   process.execPath,
   ["--check", "e2ee-poc/quickstart.mjs"],

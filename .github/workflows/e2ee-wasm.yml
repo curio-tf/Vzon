@@ -1,0 +1,109 @@
+name: E2EE crypto validation
+
+on:
+  pull_request:
+    branches:
+      - feature/secure-messaging
+    paths:
+      - "crypto-wasm/Cargo.toml"
+      - "crypto-wasm/src/**"
+      - "crypto-wasm/browser-test.html"
+      - "crypto-wasm/browser-test.mjs"
+      - "crypto-wasm/test-wasm.mjs"
+      - "migrations/**"
+      - "scripts/test-e2ee-migrations.py"
+      - "scripts/test-e2ee-worker.mjs"
+      - "src/index.js"
+      - "wrangler.jsonc"
+      - "public/e2ee-client.js"
+      - "public/index.html"
+      - ".github/workflows/e2ee-wasm.yml"
+  push:
+    branches:
+      - e2ee-integration-prototype-2026-11-12
+    paths:
+      - "crypto-wasm/Cargo.toml"
+      - "crypto-wasm/src/**"
+      - "crypto-wasm/browser-test.html"
+      - "crypto-wasm/browser-test.mjs"
+      - "crypto-wasm/test-wasm.mjs"
+      - "migrations/**"
+      - "scripts/test-e2ee-migrations.py"
+      - "scripts/test-e2ee-worker.mjs"
+      - "src/index.js"
+      - "wrangler.jsonc"
+      - "public/e2ee-client.js"
+      - "public/index.html"
+      - ".github/workflows/e2ee-wasm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - name: Smoke-test the full D1 migration chain, including E2EE tables
+        run: python3 scripts/test-e2ee-migrations.py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Resolve Rust dependencies only when no lockfile exists
+        working-directory: crypto-wasm
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+      - name: Run native cryptographic tests
+        working-directory: crypto-wasm
+        run: cargo test --locked
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+      - name: Build browser WebAssembly package
+        working-directory: crypto-wasm
+        run: wasm-pack build --target web --release --no-opt --out-dir ../public/crypto-wasm
+      - name: Confirm browser package artifacts
+        working-directory: crypto-wasm
+        run: test -s ../public/crypto-wasm/vzon_crypto_wasm.js && test -s ../public/crypto-wasm/vzon_crypto_wasm_bg.wasm
+
+      - name: Set up Node.js for WASM runtime tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test built WASM encryption at runtime
+        run: node crypto-wasm/test-wasm.mjs
+      - name: Install Wrangler, Playwright and Chromium
+        run: |
+          npm install --no-save wrangler playwright
+          npx playwright install --with-deps chromium
+      - name: Test actual Worker E2EE APIs with local D1
+        run: node scripts/test-e2ee-worker.mjs
+      - name: Test two isolated browser devices and encrypted attachments
+        run: node crypto-wasm/browser-test.mjs
+      - name: Commit generated WASM assets for Worker static hosting
+        if: github.event_name == 'push'
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f crypto-wasm/Cargo.lock public/crypto-wasm/
+          if git diff --cached --quiet; then
+            echo "Generated WASM assets are already current."
+            exit 0
+          fi
+          git commit -m "Build browser E2EE WASM assets [skip ci]"
+          git fetch origin "$TARGET_BRANCH"
+          git rebase "origin/$TARGET_BRANCH"
+          git push origin "HEAD:$TARGET_BRANCH"
+      - name: Upload browser WASM package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vzon-e2ee-wasm
+          path: public/crypto-wasm/
+          if-no-files-found: error
+          retention-days: 14
