@@ -268,7 +268,6 @@ mod tests {
 
     #[test]
     fn rejects_a_tampered_one_time_key_signature() {
-        let mut alice = VzonCrypto::new();
         let mut bob = VzonCrypto::new();
         let bundle: PublicBundle = serde_json::from_str(&bob.public_bundle(1).unwrap()).unwrap();
         let key = &bundle.one_time_keys[0];
