@@ -894,6 +894,9 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const config = googleDriveConfig(env);
+        await env.DB.prepare(
+          "DELETE FROM google_drive_oauth_states WHERE julianday(expires_at) <= julianday('now') OR used_at IS NOT NULL"
+        ).run();
         const state = base64Url(crypto.getRandomValues(new Uint8Array(32)));
         const stateHash = await sha256(state);
         const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
