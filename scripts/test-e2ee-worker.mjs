@@ -202,6 +202,11 @@ try {
     throw new Error("Worker changed or exposed the opaque E2EE message payload.");
   }
 
+  // Use fresh accounts for the real Olm browser exchange; the accounts
+  // above intentionally contain fake public keys for API-boundary tests.
+  const realAlice = await registerAndLogin("realalice");
+  const carol = await registerAndLogin("realbob");
+
   // Run the real browser adapter against this same Worker/D1 instance.
   browser = await chromium.launch({ headless: true });
   contextAlice = await browser.newContext();
@@ -219,7 +224,7 @@ try {
     }, { authToken: account.token, deviceId: account.deviceId, userId: account.userId });
   }
 
-  await openRealDevice(pageAlice, alice);
+  await openRealDevice(pageAlice, realAlice);
   await openRealDevice(pageBob, carol);
 
   const bobBundle = await pageAlice.evaluate(async userId =>
@@ -247,14 +252,14 @@ try {
         Authorization: "Bearer " + data.token, "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        peerUserId: data.peerUserId, peerUsername: "e2eecarol",
+        peerUserId: data.peerUserId, peerUsername: "realbob",
         clientMessageId: data.clientMessageId,
         encryptedContent: data.encryptedContent, contentType: "text"
       })
     });
     return { status: response.status, body: await response.json() };
   }, {
-    token: alice.token, peerUserId: carol.userId,
+    token: realAlice.token, peerUserId: carol.userId,
     clientMessageId: "real-worker-text-001",
     encryptedContent: JSON.stringify(textPayload)
   });
