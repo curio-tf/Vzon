@@ -116,7 +116,6 @@ try {
 
   const alice = await registerAndLogin("e2eealice");
   const bob = await registerAndLogin("e2eebob");
-  const carol = await registerAndLogin("e2eecarol");
 
   const published = await api(bob, "/api/e2ee/keys/publish", {
     method: "POST", body: JSON.stringify(keyBundle(40, ["bob-otk-1", "bob-otk-2"]))
