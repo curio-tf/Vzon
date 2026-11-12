@@ -106,3 +106,17 @@ Validation and limits:
 - No CI run was created by the push; GitHub Actions API showed zero runs for this branch at the time checked.
 - Frontend engine integration is NOT complete yet. The legacy `/api/messages/send` Base64 path remains active and must not be represented as E2EE.
 - No Cloudflare migration, secret change, deployment, merge, or production data operation was performed.
+
+
+## E2EE v2 integration attempt — 2026-11-12 (incomplete; not deployable)
+
+- Working branch: `e2ee-v2-integration-2026-11-12`.
+- Added an E2EE Worker endpoint module at `src/e2ee/worker.js`, migration `migrations/0009_e2ee_v2.sql`, and a router hook in `src/index.js`.
+- The hook uses the existing authenticated V.ZON session's `userId` and `deviceId`; the existing session query was inspected and does return both values.
+- The hook restricts peer directory/key access and message delivery to users who share a direct conversation; self-device sync is allowed.
+- The new migration creates isolated `e2ee_*` tables only. It was executed successfully in an in-memory SQLite database during this turn.
+- The supplied Claude package's eight E2EE JavaScript modules passed `node --check` locally. This is syntax validation only; it does not establish integration or cryptographic correctness.
+- **Not integrated:** the supplied E2EE client modules and WASM assets have not yet been copied into `public/e2ee/`; the real frontend still uses the old `vzon-plain-v1:` Base64 path. Text, media, replies, reactions, edits, deletes, inbox polling, and device trust UI are therefore NOT E2EE in the app.
+- The server implementation currently in this branch is an initial compatible endpoint implementation, not a validated integration of Claude's exact `worker/e2ee.js`. It must be reconciled against the supplied module before use.
+- **No deployment, remote migration, production change, merge, or live D1 test occurred.**
+- This branch is an integration work-in-progress and must not be deployed. Do not describe V.ZON as E2EE until client integration, legacy plaintext-path removal, and two-device tests pass.
