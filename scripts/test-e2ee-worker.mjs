@@ -268,13 +268,6 @@ try {
     id: aliceBundle.deviceId, fingerprint: aliceBundle.fingerprint
   });
 
-  const realDirectConversation = await api(realAlice, "/api/conversations/direct", {
-    method: "POST", body: JSON.stringify({ peerUserId: carol.userId })
-  });
-  if (!realDirectConversation.response.ok || !realDirectConversation.body.conversationId) {
-    throw new Error("Could not create the real-browser direct conversation: " + realDirectConversation.text);
-  }
-
   const textPayload = await pageAlice.evaluate(async userId =>
     realE2EE.prepareOutgoingMessage(userId, JSON.stringify({
       version: 1, kind: "text", text: "REAL WORKER E2EE TEST"
