@@ -1,0 +1,22 @@
+[package]
+name = "vzon-olm-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Thin wasm-bindgen wrapper over vodozemac (Olm) for V.ZON E2EE. No cryptography of its own."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vodozemac = { version = "=0.11.2", default-features = false, features = ["wasm_js", "precomputed-tables"] }
+wasm-bindgen = "=0.2.130"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
