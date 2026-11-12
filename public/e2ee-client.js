@@ -109,6 +109,9 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
   const sessionsByDevice = persisted?.sessionsByDevice || {};
   const identityPins = persisted?.identityPins || {};
   const pendingOutbox = persisted?.pendingOutbox || {};
+  // Cache successfully decrypted ciphertexts so repeated inbox polling cannot
+  // consume the same Olm prekey twice or advance a ratchet twice.
+  const decryptedEnvelopeCache = persisted?.decryptedEnvelopeCache || {};
   let keysPublished = !!persisted?.keysPublished;
   let pendingKeyPublication = persisted?.pendingKeyPublication || null;
 
@@ -120,6 +123,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       sessionsByDevice,
       identityPins,
       pendingOutbox,
+      decryptedEnvelopeCache,
       keysPublished,
       pendingKeyPublication
     }, stateKeyId);
@@ -455,6 +459,17 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
         !expectedSenderUserId) {
       throw new Error("Invalid or misrouted E2EE envelope.");
     }
+    // Inbox polling, retries, and history reconciliation can deliver identical
+    // ciphertext more than once. Never feed an already-consumed prekey message
+    // or already-advanced ratchet message into Olm a second time.
+    const encodedEnvelope = JSON.stringify(envelope);
+    const digest = new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(encodedEnvelope)
+    ));
+    const replayKey = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+    if (Object.prototype.hasOwnProperty.call(decryptedEnvelopeCache, replayKey)) {
+      return decryptedEnvelopeCache[replayKey];
+    }
     const pin = identityPins[envelope.senderDeviceId];
     if (!pin || !pin.trusted) throw new Error("Untrusted sender device. Verify its identity before decrypting.");
     if (pin.userId !== String(expectedSenderUserId)) {
@@ -466,6 +481,11 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       JSON.stringify(envelope.body)
     ));
     sessionsByDevice[envelope.senderDeviceId] = opened.session_id;
+    decryptedEnvelopeCache[replayKey] = opened.plaintext;
+    const cachedKeys = Object.keys(decryptedEnvelopeCache);
+    while (cachedKeys.length > 500) {
+      delete decryptedEnvelopeCache[cachedKeys.shift()];
+    }
     await persist();
     return opened.plaintext;
   }
