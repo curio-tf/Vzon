@@ -110,6 +110,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
   const identityPins = persisted?.identityPins || {};
   const pendingOutbox = persisted?.pendingOutbox || {};
   let keysPublished = !!persisted?.keysPublished;
+  let pendingKeyPublication = persisted?.pendingKeyPublication || null;
 
   async function persist() {
     const cryptoState = crypto.export_state();
@@ -119,7 +120,8 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       sessionsByDevice,
       identityPins,
       pendingOutbox,
-      keysPublished
+      keysPublished,
+      pendingKeyPublication
     }, stateKeyId);
   }
 
@@ -143,7 +145,13 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
   }
 
   async function publishKeys(count = 50) {
-    const bundle = JSON.parse(crypto.public_bundle(count));
+    // Persist private OTK state and the exact public bundle before the server
+    // can claim any of these keys. A lost response can then be retried safely.
+    if (!pendingKeyPublication) {
+      pendingKeyPublication = JSON.parse(crypto.public_bundle(count));
+      await persist();
+    }
+    const bundle = pendingKeyPublication;
     await api("/api/e2ee/keys/publish", {
       method: "POST",
       body: JSON.stringify({
@@ -155,6 +163,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     });
     crypto.mark_public_keys_uploaded();
     keysPublished = true;
+    pendingKeyPublication = null;
     await persist();
     return { published: bundle.one_time_keys.length };
   }
@@ -465,13 +474,21 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     getLocalFingerprint() { return localFingerprint; },
     publishKeys,
     async ensurePublished() {
+      // Retry an ambiguous previous publication even if the server already
+      // reports the keys as available; the matching private state is local.
+      if (pendingKeyPublication) {
+        const result = await publishKeys();
+        const status = await api("/api/e2ee/keys/status");
+        return { ...result, available: Number(status.availableCount || 0) };
+      }
       const status = await api("/api/e2ee/keys/status");
       const available = Number(status.availableCount || 0);
       if (available >= 10) return { published: 0, available };
       const count = Math.min(50, Math.max(0, 100 - available));
       if (count < 1) return { published: 0, available };
       const result = await publishKeys(count);
-      return { ...result, available: available + result.published };
+      const updated = await api("/api/e2ee/keys/status");
+      return { ...result, available: Number(updated.availableCount || 0) };
     },
     getDeviceBundles,
     trustDevice,
