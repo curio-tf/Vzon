@@ -1,5 +1,6 @@
 
 import { DurableObject } from "cloudflare:workers";
+import { handleE2EE } from "./e2ee/worker.js";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -313,6 +314,28 @@ export default {
         headers: corsHeaders
       });
     }
+
+    // E2EE v2 routes are authenticated by the existing V.ZON session AND device.
+    // Authorization is limited to users sharing a direct conversation; self-device sync is allowed.
+    const e2eeResponse = await handleE2EE(request, env, {
+      auth: async (req, workerEnv) => {
+        const session = await getAuthenticatedSession(req, workerEnv);
+        return session ? { userId: String(session.userId), deviceId: String(session.deviceId) } : null;
+      },
+      canMessage: async (fromUserId, toUserId, workerEnv) => {
+        if (fromUserId === toUserId) return true;
+        const shared = await workerEnv.DB.prepare(
+          `SELECT 1 AS allowed
+           FROM conversation_members a
+           JOIN conversation_members b ON b.conversation_id = a.conversation_id
+           JOIN conversations c ON c.id = a.conversation_id
+           WHERE c.type = 'direct' AND a.user_id = ? AND b.user_id = ?
+           LIMIT 1`
+        ).bind(fromUserId, toUserId).first();
+        return !!shared;
+      }
+    });
+    if (e2eeResponse) return e2eeResponse;
 
     // Minimal database health check; never disclose internal schema.
     if (url.pathname === "/health/db") {
