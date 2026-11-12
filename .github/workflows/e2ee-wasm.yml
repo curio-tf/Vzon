@@ -40,7 +40,7 @@ jobs:
         uses: jetli/wasm-pack-action@v0.4.0
       - name: Build browser WebAssembly package
         working-directory: crypto-wasm
-        run: wasm-pack build --target web --release --out-dir ../public/crypto-wasm
+        run: wasm-pack build --target web --release --no-opt --out-dir ../public/crypto-wasm
       - name: Confirm browser package artifacts
         working-directory: crypto-wasm
         run: test -s ../public/crypto-wasm/vzon_crypto_wasm.js && test -s ../public/crypto-wasm/vzon_crypto_wasm_bg.wasm
