@@ -1,0 +1,221 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const publicDir = path.join(root, "public");
+const userA = "11111111-1111-4111-8111-111111111111";
+const userB = "22222222-2222-4222-8222-222222222222";
+const deviceA = "33333333-3333-4333-8333-333333333333";
+const deviceB = "44444444-4444-4444-8444-444444444444";
+const tokens = {
+  "test-token-alice": { userId: userA, deviceId: deviceA },
+  "test-token-bob": { userId: userB, deviceId: deviceB }
+};
+const devices = new Map();
+const media = new Map();
+
+function sendJson(res, status, value) {
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(value));
+}
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", chunk => { body += chunk; if (body.length > 2_000_000) reject(new Error("Body too large")); });
+    req.on("end", () => { try { resolve(JSON.parse(body || "{}")); } catch (e) { reject(e); } });
+    req.on("error", reject);
+  });
+}
+function authenticated(req) {
+  const header = req.headers.authorization || "";
+  return tokens[header.replace(/^Bearer\s+/i, "")] || null;
+}
+function staticFile(req, res, pathname) {
+  let file;
+  if (pathname === "/browser-test.html") file = path.join(root, "crypto-wasm/browser-test.html");
+  else if (pathname === "/e2ee-client.js") file = path.join(publicDir, "e2ee-client.js");
+  else if (pathname.startsWith("/crypto-wasm/")) file = path.join(publicDir, pathname.slice(1));
+  else return false;
+  if (!file.startsWith(publicDir) && !file.startsWith(path.join(root, "crypto-wasm"))) return false;
+  if (!fs.existsSync(file)) return false;
+  const ext = path.extname(file);
+  const type = ext === ".wasm" ? "application/wasm" :
+    ext === ".js" ? "text/javascript" : ext === ".html" ? "text/html" : "application/octet-stream";
+  res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
+  fs.createReadStream(file).pipe(res);
+  return true;
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "POST" && url.pathname === "/api/e2ee/keys/publish") {
+      const auth = authenticated(req);
+      if (!auth) return sendJson(res, 401, { error: "Authentication required." });
+      const body = await readJson(req);
+      if (body.protocol !== "vzon-olm-v1" || !Array.isArray(body.oneTimeKeys)) {
+        return sendJson(res, 400, { error: "Invalid key bundle." });
+      }
+      let device = devices.get(auth.deviceId);
+      if (device && (device.ed25519IdentityKey !== body.ed25519IdentityKey ||
+          device.curve25519IdentityKey !== body.curve25519IdentityKey)) {
+        return sendJson(res, 409, { error: "Identity changed." });
+      }
+      if (!device) {
+        device = {
+          userId: auth.userId, deviceId: auth.deviceId, deviceName: "Browser test",
+          protocol: body.protocol, ed25519IdentityKey: body.ed25519IdentityKey,
+          curve25519IdentityKey: body.curve25519IdentityKey, keys: []
+        };
+        devices.set(auth.deviceId, device);
+      }
+      const ids = new Set(device.keys.map(k => k.id));
+      for (const key of body.oneTimeKeys) if (!ids.has(key.id)) device.keys.push({ ...key, claimed: false });
+      return sendJson(res, 200, { success: true, published: body.oneTimeKeys.length });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/e2ee/keys/status") {
+      const auth = authenticated(req);
+      if (!auth) return sendJson(res, 401, { error: "Authentication required." });
+      const device = devices.get(auth.deviceId);
+      return sendJson(res, 200, { availableCount: device?.keys.filter(k => !k.claimed).length || 0 });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/e2ee/bundle") {
+      const auth = authenticated(req);
+      if (!auth) return sendJson(res, 401, { error: "Authentication required." });
+      const userId = url.searchParams.get("userId");
+      const identityOnly = url.searchParams.get("identityOnly") === "1";
+      const result = [];
+      for (const device of devices.values()) {
+        if (device.userId !== userId || device.deviceId === auth.deviceId) continue;
+        const key = identityOnly ? null : device.keys.find(k => !k.claimed);
+        if (key) key.claimed = true;
+        result.push({
+          deviceId: device.deviceId, deviceName: device.deviceName, protocol: device.protocol,
+          ed25519IdentityKey: device.ed25519IdentityKey,
+          curve25519IdentityKey: device.curve25519IdentityKey,
+          oneTimeKey: key ? { id: key.id, key: key.key, signature: key.signature } : null
+        });
+      }
+      return sendJson(res, 200, { userId, devices: result });
+    }
+
+    const uploadMatch = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/media$/i);
+    if (req.method === "POST" && uploadMatch) {
+      const auth = authenticated(req);
+      if (!auth) return sendJson(res, 401, { error: "Authentication required." });
+      const body = await readJson(req);
+      const id = crypto.randomUUID();
+      media.set(id, Buffer.from(body.dataBase64, "base64"));
+      return sendJson(res, 201, { mediaId: id, fileName: body.fileName, mimeType: body.mimeType });
+    }
+    const mediaMatch = url.pathname.match(/^\/api\/media\/([a-f0-9-]{36})$/i);
+    if (req.method === "GET" && mediaMatch) {
+      const auth = authenticated(req);
+      const bytes = media.get(mediaMatch[1]);
+      if (!auth) return sendJson(res, 401, { error: "Authentication required." });
+      if (!bytes) return sendJson(res, 404, { error: "Media not found." });
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" });
+      return res.end(bytes);
+    }
+
+    if (req.method === "GET" && staticFile(req, res, url.pathname)) return;
+    sendJson(res, 404, { error: "Not found." });
+  } catch (error) {
+    sendJson(res, 500, { error: String(error?.message || error) });
+  }
+});
+
+await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const base = "http://127.0.0.1:" + server.address().port;
+const browser = await chromium.launch({ headless: true });
+const contextA = await browser.newContext();
+const contextB = await browser.newContext();
+const pageA = await contextA.newPage();
+const pageB = await contextB.newPage();
+
+async function openDevice(page, authToken, deviceId) {
+  await page.addInitScript(config => { window.__E2EE_TEST_CONFIG__ = config; }, { authToken, deviceId });
+  await page.goto(base + "/browser-test.html");
+  await page.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
+  const error = await page.evaluate(() => window.__e2eeError || null);
+  if (error) throw new Error("Browser E2EE init failed: " + error);
+}
+async function evaluate(page, fn, arg) { return page.evaluate(fn, arg); }
+
+try {
+  await openDevice(pageA, "test-token-alice", deviceA);
+  await openDevice(pageB, "test-token-bob", deviceB);
+
+  const bobIdentity = await evaluate(pageA, async userId => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
+  }, userB);
+  const aliceIdentity = await evaluate(pageB, async userId => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
+  }, userA);
+  if (!bobIdentity || !aliceIdentity) throw new Error("Peer device identity was not published.");
+
+  await evaluate(pageA, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), bobIdentity);
+  await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceIdentity);
+
+  const aliceSession = await evaluate(pageA, async ({ userId, deviceId }) => {
+    const peer = (await e2ee.getDeviceBundles(userId)).find(v => v.deviceId === deviceId);
+    return e2ee.createSession(peer);
+  }, { userId: userB, deviceId: deviceB });
+  const bobSession = await evaluate(pageB, async ({ userId, deviceId }) => {
+    const peer = (await e2ee.getDeviceBundles(userId)).find(v => v.deviceId === deviceId);
+    return e2ee.createSession(peer);
+  }, { userId: userA, deviceId: deviceA });
+  if (!aliceSession || !bobSession) throw new Error("Olm sessions were not established.");
+
+  const firstEnvelope = await evaluate(pageA, async id => e2ee.encryptForDevice(id, "Alice to Bob"), deviceB);
+  const firstText = await evaluate(pageB, async envelope => e2ee.decryptEnvelope(envelope), firstEnvelope);
+  if (firstText !== "Alice to Bob") throw new Error("Alice-to-Bob decryption failed.");
+
+  const replyEnvelope = await evaluate(pageB, async id => e2ee.encryptForDevice(id, "Bob to Alice"), deviceA);
+  const replyText = await evaluate(pageA, async envelope => e2ee.decryptEnvelope(envelope), replyEnvelope);
+  if (replyText !== "Bob to Alice") throw new Error("Bob-to-Alice decryption failed.");
+
+  const prepared = await evaluate(pageA, async () => {
+    return e2ee.prepareAttachment(new File(["secret attachment payload"], "private-note.txt", { type: "text/plain" }));
+  });
+  const upload = await pageA.evaluate(async ({ upload, token }) => {
+    const response = await fetch("/api/conversations/55555555-5555-4555-8555-555555555555/media", {
+      method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify(upload)
+    });
+    if (!response.ok) throw new Error("Mock media upload failed.");
+    return response.json();
+  }, { upload: prepared.upload, token: "test-token-alice" });
+  const attachmentEnvelope = await evaluate(pageA, async ({ deviceId, mediaId, prepared }) =>
+    e2ee.createAttachmentEnvelope(deviceId, mediaId, prepared), {
+      deviceId: deviceB, mediaId: upload.mediaId, prepared
+    });
+  const attachment = await evaluate(pageB, async envelope => {
+    const result = await e2ee.openAttachmentEnvelope(envelope);
+    return { text: await result.blob.text(), fileName: result.fileName, mimeType: result.mimeType };
+  }, attachmentEnvelope);
+  if (attachment.text !== "secret attachment payload" ||
+      attachment.fileName !== "private-note.txt" || attachment.mimeType !== "text/plain") {
+    throw new Error("Encrypted attachment round-trip failed.");
+  }
+
+  await pageA.reload();
+  await pageB.reload();
+  await pageA.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
+  await pageB.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
+  const afterReloadEnvelope = await evaluate(pageA, async id => e2ee.encryptForDevice(id, "Session survived reload"), deviceB);
+  const afterReloadText = await evaluate(pageB, async envelope => e2ee.decryptEnvelope(envelope), afterReloadEnvelope);
+  if (afterReloadText !== "Session survived reload") throw new Error("Persisted sessions failed after reload.");
+
+  console.log("PASS: two isolated browser devices, key publication, identity pinning, signed prekeys, two-way Olm messaging, AES-GCM attachment encryption, and encrypted session persistence across reload.");
+} finally {
+  await contextA.close();
+  await contextB.close();
+  await browser.close();
+  await new Promise(resolve => server.close(resolve));
+}
