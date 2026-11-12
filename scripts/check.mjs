@@ -32,14 +32,14 @@ if (target === "all" || target === "worker") {
 
 if (target === "all" || target === "frontend") {
   const html = readFileSync("public/index.html", "utf8");
-  const scriptTags = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+  const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
   let checked = 0;
 
   for (let index = 0; index < scriptTags.length; index += 1) {
     const attributes = scriptTags[index][1];
     const source = scriptTags[index][2];
-    if (/\\bsrc\\s*=/.test(attributes)) continue;
-    if (/\\btype\\s*=\\s*["']?(?:application\\/json|importmap)/i.test(attributes)) continue;
+    if (/\bsrc\s*=/.test(attributes)) continue;
+    if (/\btype\s*=\s*["']?(?:application\/json|importmap)/i.test(attributes)) continue;
     try {
       new vm.Script(source, { filename: "public/index.html:inline-script-" + (index + 1) });
       checked += 1;
