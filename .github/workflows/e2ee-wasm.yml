@@ -6,6 +6,7 @@ on:
       - feature/secure-messaging
     paths:
       - "crypto-wasm/**"
+      - "public/e2ee-client.js"
       - ".github/workflows/e2ee-wasm.yml"
   push:
     branches:
@@ -49,6 +50,12 @@ jobs:
           node-version: 22
       - name: Test built WASM encryption at runtime
         run: node crypto-wasm/test-wasm.mjs
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Test two isolated browser devices and encrypted attachments
+        run: node crypto-wasm/browser-test.mjs
       - name: Upload browser WASM package
         uses: actions/upload-artifact@v4
         with:
