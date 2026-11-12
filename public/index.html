@@ -1402,14 +1402,14 @@ function openStickerTray(){modal(`<h3>Stickers</h3><p>Send a sticker or add your
 $('stickerBtn').onclick=openStickerTray;
 let pressStartX=0,pressStartY=0,pressActive=false,recordLocked=false,releaseAfterStart=false,cancelAfterStart=false,recordStartPromise=null;
 function recordingUi(on,locked=false){$('recordStatus').classList.toggle('on',on);$('recordStatus').classList.toggle('locked',locked);$('recordHint').textContent=locked?'● Recording · locked':'● Recording · tap Send to finish';$('recordPause').textContent=recorder?.state==='paused'?'▶':'Ⅱ';$('recordPause').setAttribute('aria-label',recorder?.state==='paused'?'Resume recording':'Pause recording');$('sendBtn').classList.toggle('is-recording',!!on);}
-async function normalizeVoiceToWav(source){
+async function normalizeVoiceToWav(source,maxBytes=1048576){
  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
  if(!AudioContextClass)throw new Error('This browser cannot convert voice notes to a cross-device audio format.');
  const context=new AudioContextClass();
  try{
   const decoded=await context.decodeAudioData(await source.arrayBuffer());
   const sampleRate=16000,frameCount=Math.max(1,Math.floor(decoded.length*sampleRate/decoded.sampleRate)),byteLength=44+frameCount*2;
-  if(byteLength>10*1024*1024)throw new Error('This voice note exceeds the 10 MB test attachment limit.');
+  if(byteLength>maxBytes)throw new Error(maxBytes>1048576?'This voice note exceeds the 10 MB test attachment limit.':'This voice note is too long to send.');
   const buffer=new ArrayBuffer(byteLength),view=new DataView(buffer);
   const write=(offset,value)=>{for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i))};
   write(0,'RIFF');view.setUint32(4,byteLength-8,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,frameCount*2,true);
@@ -1435,7 +1435,7 @@ async function beginVoiceRecord(){
   recorder.onstop=()=>{
    const duration=Math.max(1,Math.round((Date.now()-recordStarted-recordPausedTotal)/1000)),raw=new Blob(chunks,{type:recorder?.mimeType||'audio/webm'}),contact=state.contacts.find(x=>x.id===current);
    if(!recordCancelled&&chunks.length&&contact){
-    normalizeVoiceToWav(raw).then(blob=>{
+    normalizeVoiceToWav(raw,isRemoteUserContact(contact)?10*1024*1024:1048576).then(blob=>{
      if(isRemoteUserContact(contact))return uploadRemoteMedia(contact,blob,'Voice message','audio/wav','voice',duration+'s');
      return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not prepare the voice note.'));reader.onload=()=>{contact.messages.push({id:rand(),from:'me',type:'voice',url:reader.result,mime:'audio/wav',duration:duration+'s',time:Date.now()});save();renderMessages();renderChats();resolve()};reader.readAsDataURL(blob)});
     }).catch(error=>toast(error.message||'Voice note could not be prepared.'));
