@@ -60,6 +60,7 @@ jobs:
       - name: Test two isolated browser devices and encrypted attachments
         run: node crypto-wasm/browser-test.mjs
       - name: Commit generated WASM assets for Worker static hosting
+        if: github.event_name == 'push'
         env:
           TARGET_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
         run: |
