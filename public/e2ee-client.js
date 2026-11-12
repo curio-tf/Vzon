@@ -230,7 +230,7 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     const plain = new Uint8Array(await file.arrayBuffer());
     if (!plain.length || plain.length > 1048560) throw new Error("Attachment must be between 1 byte and 1 MB before encryption.");
     const rawKey = globalThis.crypto.getRandomValues(new Uint8Array(32));
-    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
     const key = await globalThis.crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
     const ciphertext = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
     if (ciphertext.length > 1048576) throw new Error("Encrypted attachment exceeds the server's 1 MB limit.");
