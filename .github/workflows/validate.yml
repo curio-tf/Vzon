@@ -11,15 +11,45 @@ permissions:
   contents: read
 
 jobs:
-  syntax:
-    name: JavaScript syntax checks
+  worker:
+    name: Worker syntax
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Validate worker and frontend JavaScript
-        run: node scripts/check.mjs
+      - name: Show runner Node.js version
+        run: node --version
+      - name: Validate Worker JavaScript
+        run: node scripts/check.mjs worker
+
+  frontend:
+    name: Frontend syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Show runner Node.js version
+        run: node --version
+      - name: Validate inline frontend JavaScript
+        run: node scripts/check.mjs frontend
+
+  e2ee:
+    name: E2EE proof-of-concept syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Show runner Node.js version
+        run: node --version
+      - name: Validate E2EE proof-of-concept files
+        run: node scripts/check.mjs e2ee
+
+  runner-diagnostic:
+    name: Runner availability diagnostic
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify hosted runner and Node
+        run: |
+          echo "GitHub-hosted runner started."
+          node --version
+          echo "Runner diagnostic completed."
