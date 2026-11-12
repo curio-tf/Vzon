@@ -138,8 +138,8 @@ const contextB = await browser.newContext();
 const pageA = await contextA.newPage();
 const pageB = await contextB.newPage();
 
-async function openDevice(page, authToken, deviceId) {
-  await page.addInitScript(config => { window.__E2EE_TEST_CONFIG__ = config; }, { authToken, deviceId });
+async function openDevice(page, authToken, deviceId, userId) {
+  await page.addInitScript(config => { window.__E2EE_TEST_CONFIG__ = config; }, { authToken, deviceId, userId });
   await page.goto(base + "/browser-test.html");
   await page.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
   const error = await page.evaluate(() => window.__e2eeError || null);
@@ -148,8 +148,8 @@ async function openDevice(page, authToken, deviceId) {
 async function evaluate(page, fn, arg) { return page.evaluate(fn, arg); }
 
 try {
-  await openDevice(pageA, "test-token-alice", deviceA);
-  await openDevice(pageB, "test-token-bob", deviceB);
+  await openDevice(pageA, "test-token-alice", deviceA, userA);
+  await openDevice(pageB, "test-token-bob", deviceB, userB);
 
   const bobIdentity = await evaluate(pageA, async userId => {
     return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
@@ -168,17 +168,8 @@ try {
   await evaluate(pageA, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), bobIdentity);
   await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceIdentity);
 
-  const aliceSession = await evaluate(pageA, async ({ userId, deviceId }) => {
-    const peer = (await e2ee.getDeviceBundles(userId)).find(v => v.deviceId === deviceId);
-    return e2ee.createSession(peer);
-  }, { userId: userB, deviceId: deviceB });
-  const bobSession = await evaluate(pageB, async ({ userId, deviceId }) => {
-    const peer = (await e2ee.getDeviceBundles(userId)).find(v => v.deviceId === deviceId);
-    return e2ee.createSession(peer);
-  }, { userId: userA, deviceId: deviceA });
-  if (!aliceSession || !bobSession) throw new Error("Olm sessions were not established.");
-
-  const firstEnvelope = await evaluate(pageA, async id => e2ee.encryptForDevice(id, "Alice to Bob"), deviceB);
+  const firstEnvelope = await evaluate(pageA, async userId =>
+    e2ee.prepareOutgoingMessage(userId, "Alice to Bob"), userB);
   const alteredEnvelope = JSON.parse(JSON.stringify(firstEnvelope));
   const cipher = alteredEnvelope.body.ciphertext;
   alteredEnvelope.body.ciphertext = (cipher[0] === "A" ? "B" : "A") + cipher.slice(1);
@@ -187,11 +178,11 @@ try {
     catch (error) { return String(error.message || error); }
   }, alteredEnvelope);
   if (tamperResult === "unexpectedly-decrypted") throw new Error("Tampered Olm ciphertext was accepted.");
-  const firstText = await evaluate(pageB, async envelope => e2ee.decryptEnvelope(envelope), firstEnvelope);
+  const firstText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
   if (firstText !== "Alice to Bob") throw new Error("Valid message failed after tamper attempt.");
 
-  const replyEnvelope = await evaluate(pageB, async id => e2ee.encryptForDevice(id, "Bob to Alice"), deviceA);
-  const replyText = await evaluate(pageA, async envelope => e2ee.decryptEnvelope(envelope), replyEnvelope);
+  const replyEnvelope = await evaluate(pageB, async userId => e2ee.prepareOutgoingMessage(userId, "Bob to Alice"), userA);
+  const replyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope), replyEnvelope);
   if (replyText !== "Bob to Alice") throw new Error("Bob-to-Alice decryption failed.");
 
   const prepared = await evaluate(pageA, async () => {
@@ -222,8 +213,11 @@ try {
   await pageB.reload();
   await pageA.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
   await pageB.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
-  const afterReloadEnvelope = await evaluate(pageA, async id => e2ee.encryptForDevice(id, "Session survived reload"), deviceB);
-  const afterReloadText = await evaluate(pageB, async envelope => e2ee.decryptEnvelope(envelope), afterReloadEnvelope);
+  const localCopyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
+  if (localCopyText !== "Alice to Bob") throw new Error("Encrypted local sender copy failed after reload.");
+  const afterReloadEnvelope = await evaluate(pageA, async userId =>
+    e2ee.prepareOutgoingMessage(userId, "Session survived reload"), userB);
+  const afterReloadText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope), afterReloadEnvelope);
   if (afterReloadText !== "Session survived reload") throw new Error("Persisted sessions failed after reload.");
 
   const storedBob = devices.get(deviceB);
