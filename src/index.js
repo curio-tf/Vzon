@@ -857,6 +857,21 @@ export default {
     }
 
     // Google Drive account linking is test-only and disabled by default.
+    if (url.pathname === "/api/integrations/google-drive/test-files" && request.method === "GET") {
+      try {
+        if (!googleDriveEnabled(env)) return json({ files: [] });
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const result = await env.DB.prepare(
+          "SELECT id, file_name AS fileName, mime_type AS mimeType, byte_size AS byteSize, created_at AS createdAt FROM google_drive_test_attachments WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50"
+        ).bind(session.userId).all();
+        return json({ files: result.results || [] });
+      } catch (error) {
+        console.error("Google Drive test file listing failed:", error);
+        return json({ error: "Could not list your test attachments." }, 500);
+      }
+    }
+
     if (url.pathname === "/api/integrations/google-drive/status" && request.method === "GET") {
       try {
         if (!googleDriveEnabled(env)) return json({ enabled: false, connected: false, mode: "disabled" });
