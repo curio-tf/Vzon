@@ -12,6 +12,9 @@ on:
       - "crypto-wasm/test-wasm.mjs"
       - "migrations/**"
       - "scripts/test-e2ee-migrations.py"
+      - "scripts/test-e2ee-worker.mjs"
+      - "src/index.js"
+      - "wrangler.jsonc"
       - "public/e2ee-client.js"
       - "public/index.html"
       - ".github/workflows/e2ee-wasm.yml"
@@ -70,10 +73,12 @@ jobs:
           node-version: 22
       - name: Test built WASM encryption at runtime
         run: node crypto-wasm/test-wasm.mjs
-      - name: Install Playwright and Chromium
+      - name: Install Wrangler, Playwright and Chromium
         run: |
-          npm install --no-save playwright
+          npm install --no-save wrangler playwright
           npx playwright install --with-deps chromium
+      - name: Test actual Worker E2EE APIs with local D1
+        run: node scripts/test-e2ee-worker.mjs
       - name: Test two isolated browser devices and encrypted attachments
         run: node crypto-wasm/browser-test.mjs
       - name: Commit generated WASM assets for Worker static hosting
