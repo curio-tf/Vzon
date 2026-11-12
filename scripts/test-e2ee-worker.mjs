@@ -93,19 +93,22 @@ run("npx", [
 const worker = spawn("npx", [
   "wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", "8787",
   "--persist-to", stateDir, "--config", "wrangler.jsonc"
-], { cwd: root, stdio: "ignore" });
+], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+let workerOutput = "";
+worker.stdout.on("data", chunk => { workerOutput = (workerOutput + chunk.toString()).slice(-6000); });
+worker.stderr.on("data", chunk => { workerOutput = (workerOutput + chunk.toString()).slice(-6000); });
 
 try {
   let ready = false;
   for (let attempt = 0; attempt < 60; attempt++) {
-    if (worker.exitCode !== null) throw new Error("wrangler dev exited before becoming ready.");
+    if (worker.exitCode !== null) throw new Error("wrangler dev exited before becoming ready.\\n" + workerOutput);
     try {
       const health = await fetch(base + "/health/db");
       if (health.ok) { ready = true; break; }
     } catch {}
     await delay(1000);
   }
-  if (!ready) throw new Error("Local Worker did not become ready within 60 seconds.");
+  if (!ready) throw new Error("Local Worker did not become ready within 60 seconds.\\n" + workerOutput);
 
   const alice = await registerAndLogin("e2eealice");
   const bob = await registerAndLogin("e2eebob");
