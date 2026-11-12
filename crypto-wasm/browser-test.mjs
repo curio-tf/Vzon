@@ -219,6 +219,13 @@ try {
   if (firstTextOnAliceSecondDevice !== "Alice to Bob") throw new Error("Sender's linked device did not receive the encrypted self-sync copy.");
 
   const replyEnvelope = await evaluate(pageB, async userId => e2ee.prepareOutgoingMessage(userId, "Bob to Alice"), userA);
+  const misattributed = await evaluate(pageA, async envelope => {
+    try { await e2ee.openIncomingMessage(envelope, userA); return "unexpectedly-accepted"; }
+    catch (error) { return String(error.message || error); }
+  }, replyEnvelope);
+  if (!misattributed.includes("does not belong to the account")) {
+    throw new Error("A trusted device identity was accepted under the wrong sender account.");
+  }
   const replyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope, userB), replyEnvelope);
   if (replyText !== "Bob to Alice") throw new Error("Bob-to-Alice decryption failed.");
   const replyTextOnAliceSecond = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope, userB), replyEnvelope);
@@ -245,7 +252,7 @@ try {
       deviceId: deviceB, mediaId: upload.mediaId, prepared
     });
   const attachment = await evaluate(pageB, async envelope => {
-    const result = await e2ee.openAttachmentEnvelope(envelope);
+    const result = await e2ee.openAttachmentEnvelope(envelope, userA);
     return { text: await result.blob.text(), fileName: result.fileName, mimeType: result.mimeType };
   }, attachmentEnvelope);
   if (attachment.text !== "secret attachment payload" ||
@@ -283,7 +290,7 @@ try {
   if (JSON.stringify(firstEnvelope) !== JSON.stringify(retryAfterReload)) {
     throw new Error("The exact retry envelope did not survive browser reload.");
   }
-  const localCopyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
+  const localCopyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope, userA), firstEnvelope);
   if (localCopyText !== "Alice to Bob") throw new Error("Encrypted local sender copy failed after reload.");
   const afterReloadEnvelope = await evaluate(pageA, async userId =>
     e2ee.prepareOutgoingMessage(userId, "Session survived reload"), userB);
