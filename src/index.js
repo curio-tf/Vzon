@@ -871,31 +871,47 @@ export default {
       try {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
+        if (!env.MEDIA) return json({ error: "Media storage is not configured on this Worker." }, 503);
         const conversationId = mediaUploadRoute[1];
         const membership = await env.DB.prepare("SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
-        const length = Number(request.headers.get("Content-Length") || 0);
-        if (length > 1500000) return json({ error: "Media upload exceeds the 1 MB limit." }, 413);
-        let raw;
-        try { raw = await readBodyLimited(request, 1500000); } catch (error) {
-          if (error.message === "BODY_TOO_LARGE") return json({ error: "Media upload exceeds the 1 MB limit." }, 413);
-          return json({ error: "Invalid upload body." }, 400);
-        }
-        let body; try { body = JSON.parse(raw); } catch { return json({ error: "Invalid upload data." }, 400); }
-        const fileName = typeof body.fileName === "string" ? body.fileName.trim().slice(0, 180) : "attachment";
-        const mimeType = typeof body.mimeType === "string" ? body.mimeType.split(";")[0].trim().toLowerCase().slice(0, 120) : "application/octet-stream";
-        const dataBase64 = typeof body.dataBase64 === "string" ? body.dataBase64 : "";
-        if (!dataBase64 || dataBase64.length > 1400000 || !/^[A-Za-z0-9+/]*={0,2}$/.test(dataBase64)) return json({ error: "Invalid media data." }, 400);
-        const allowedMime = /^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/pdf|text\/plain|application\/zip|application\/octet-stream)$/i;
+        const byteLength = Number(request.headers.get("X-Vzon-File-Size") || request.headers.get("Content-Length") || 0);
+        const maxBytes = 50 * 1024 * 1024;
+        if (!Number.isSafeInteger(byteLength) || byteLength < 1) return json({ error: "A valid file size is required." }, 411);
+        if (byteLength > maxBytes) return json({ error: "Media must be 50 MB or smaller." }, 413);
+        if (!request.body) return json({ error: "The uploaded file is empty." }, 400);
+        let receivedBytes = 0;
+        const limitedBody = request.body.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            receivedBytes += chunk.byteLength;
+            if (receivedBytes > maxBytes) throw new Error("MEDIA_TOO_LARGE");
+            controller.enqueue(chunk);
+          },
+          flush() {
+            if (receivedBytes !== byteLength) throw new Error("MEDIA_SIZE_MISMATCH");
+          }
+        }));
+        const mimeType = String(request.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim().toLowerCase().slice(0, 120);
+        const allowedMime = /^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i;
         if (!allowedMime.test(mimeType)) return json({ error: "This file type is not supported." }, 415);
-        const byteLength = Math.floor(dataBase64.replace(/=+$/, "").length * 3 / 4);
-        if (byteLength < 1 || byteLength > 1048576) return json({ error: "Media must be 1 MB or smaller." }, 413);
+        let fileName = "attachment";
+        try { fileName = decodeURIComponent(request.headers.get("X-Vzon-File-Name") || "attachment"); } catch {}
+        fileName = String(fileName).replace(/[\\/\r\n\0]/g, "_").trim().slice(0, 180) || "attachment";
         const id = crypto.randomUUID();
-        await env.DB.prepare("INSERT INTO media_attachments (id, conversation_id, owner_id, file_name, mime_type, data_base64, byte_size) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, conversationId, session.userId, fileName, mimeType, dataBase64, byteLength).run();
+        await env.MEDIA.put(id, limitedBody, {
+          httpMetadata: { contentType: mimeType },
+          customMetadata: { ownerId: session.userId, conversationId, fileName }
+        });
+        try {
+          await env.DB.prepare("INSERT INTO media_attachments (id, conversation_id, owner_id, file_name, mime_type, data_base64, byte_size, storage_key) VALUES (?, ?, ?, ?, ?, '', ?, ?)").bind(id, conversationId, session.userId, fileName, mimeType, byteLength, id).run();
+        } catch (error) {
+          await env.MEDIA.delete(id);
+          throw error;
+        }
         return json({ mediaId: id, fileName, mimeType, byteSize: byteLength }, 201);
       } catch (error) {
         console.error("Media upload failed:", error);
-        return json({ error: "Could not upload media. Confirm the staging media migration has been applied." }, 500);
+        return json({ error: "Could not upload media to cloud storage." }, 500);
       }
     }
 
@@ -1049,28 +1065,33 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const media = await env.DB.prepare(
-          `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
+          `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize, m.storage_key AS storageKey
            FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
            WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
         ).bind(mediaDownloadRoute[1], session.userId).first();
         if (!media) return json({ error: "Media not found." }, 404);
+        const safeName = String(media.fileName || "attachment").replace(/[\r\n"\\]/g, "_").slice(0, 160);
+        const headers = {
+          ...corsHeaders,
+          "Content-Type": String(media.mimeType || "application/octet-stream"),
+          "Content-Disposition": 'inline; filename="' + safeName + '"',
+          "X-Vzon-File-Name": encodeURIComponent(safeName),
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff"
+        };
+        if (media.storageKey) {
+          if (!env.MEDIA) return json({ error: "Media storage is temporarily unavailable." }, 503);
+          const object = await env.MEDIA.get(media.storageKey);
+          if (!object) return json({ error: "This attachment is no longer available on the server." }, 410);
+          return new Response(object.body, { status: 200, headers });
+        }
+        // Backward compatibility: older attachments remain downloadable from D1.
         const encoded = String(media.dataBase64 || "");
         if (!encoded || encoded.length > 1400000) return json({ error: "Stored media is empty or invalid." }, 500);
         const binary = atob(encoded);
         const bytes = new Uint8Array(binary.length);
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const safeName = String(media.fileName || "attachment").replace(/[\r\n"\\]/g, "_").slice(0, 160);
-        return new Response(bytes, {
-          status: 200,
-          headers: {
-            ...corsHeaders,
-            "Content-Type": String(media.mimeType || "application/octet-stream"),
-            "Content-Disposition": "inline; filename=\"" + safeName + "\"",
-            "X-Vzon-File-Name": encodeURIComponent(safeName),
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff"
-          }
-        });
+        return new Response(bytes, { status: 200, headers });
       } catch (error) {
         console.error("Media download failed:", error);
         return json({ error: "Could not download media." }, 500);
