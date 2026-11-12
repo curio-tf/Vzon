@@ -235,6 +235,11 @@ try {
   if (retryText !== "Retry must reuse identical ciphertext") throw new Error("Persisted outbox envelope failed to decrypt.");
   await evaluate(pageA, async id => e2ee.acknowledgeOutgoingMessage(id), retryClientMessageId);
 
+  const retryAfterReload = await evaluate(pageA, async userId =>
+    e2ee.prepareOutgoingMessage(userId, "Alice to Bob", "browser-test-message-001"), userB);
+  if (JSON.stringify(firstEnvelope) !== JSON.stringify(retryAfterReload)) {
+    throw new Error("The exact retry envelope did not survive browser reload.");
+  }
   const localCopyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
   if (localCopyText !== "Alice to Bob") throw new Error("Encrypted local sender copy failed after reload.");
   const afterReloadEnvelope = await evaluate(pageA, async userId =>
