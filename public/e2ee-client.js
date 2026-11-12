@@ -346,11 +346,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     return encryptForDevice(recipientDeviceId, JSON.stringify(descriptor));
   }
 
-  async function openAttachmentEnvelope(envelope) {
-    const plaintext = await decryptEnvelope(envelope);
-    let descriptor;
-    try { descriptor = JSON.parse(plaintext); }
-    catch { throw new Error("Decrypted attachment descriptor is invalid."); }
+  async function openAttachmentDescriptor(descriptor) {
     if (descriptor?.version !== 1 || descriptor.kind !== "attachment" ||
         descriptor.algorithm !== "AES-256-GCM" ||
         typeof descriptor.mediaId !== "string" ||
@@ -358,7 +354,6 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
         typeof descriptor.fileName !== "string" || typeof descriptor.mimeType !== "string") {
       throw new Error("Unsupported or incomplete encrypted attachment descriptor.");
     }
-
     const response = await fetch("/api/media/" + encodeURIComponent(descriptor.mediaId), {
       cache: "no-store",
       headers: { Authorization: "Bearer " + authToken }
@@ -371,15 +366,17 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       key,
       ciphertext
     );
-    if (plain.byteLength !== Number(descriptor.byteSize)) {
-      throw new Error("Decrypted attachment size does not match its authenticated descriptor.");
-    }
-    return {
-      blob: new Blob([plain], { type: descriptor.mimeType }),
-      fileName: descriptor.fileName,
-      mimeType: descriptor.mimeType,
-      byteSize: plain.byteLength
-    };
+    if (plain.byteLength !== Number(descriptor.byteSize)) throw new Error("Decrypted attachment size does not match its authenticated descriptor.");
+    return { blob: new Blob([plain], { type: descriptor.mimeType }), fileName: descriptor.fileName,
+      mimeType: descriptor.mimeType, byteSize: plain.byteLength };
+  }
+
+  async function openAttachmentEnvelope(envelope) {
+    const plaintext = await decryptEnvelope(envelope);
+    let descriptor;
+    try { descriptor = JSON.parse(plaintext); }
+    catch { throw new Error("Decrypted attachment descriptor is invalid."); }
+    return openAttachmentDescriptor(descriptor);
   }
 
   async function decryptEnvelope(envelope) {
@@ -424,6 +421,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     prepareAttachment,
     createAttachmentEnvelope,
     openAttachmentEnvelope,
+    openAttachmentDescriptor,
     async replenishKeys(count = 50) { return publishKeys(count); },
     async close() { db.close(); }
   };
