@@ -50,7 +50,7 @@ The server can see account/device identifiers, public keys, key-claim timing, an
 - Direct one-to-one text, stickers, reactions, and attachments are wired through E2EE in the prototype chat client. Attachments use random AES-256-GCM file keys; the file key, IV, original filename, MIME type and size are carried inside an Olm-encrypted message. The server receives only encrypted file bytes and opaque upload metadata.
 - The chat client's legacy Base64 encoder has been removed. Legacy messages already stored in the database can still be decoded for history, but those old messages were not E2EE when originally sent.
 - The app exposes the local device fingerprint in Settings and blocks first-time sends until the user confirms the peer device fingerprint. Changed identity keys are blocked.
-- CI runs native Rust tests, builds the browser WASM package, tests the generated WASM under Node, and runs two isolated Chromium contexts against a mock relay/API. It covers device key publication, fingerprint trust and change detection, tamper rejection, two-way Olm exchange, attachment encryption, and session persistence after reload.
+- CI runs native Rust tests, builds the browser WASM package, tests the generated WASM under Node, and runs three isolated Chromium device contexts against a mock relay/API. It covers recipient and linked-device fan-out, fingerprint trust and change detection, tamper rejection, two-way Olm exchange, encrypted attachment upload/download, exact-ciphertext retry across reload, and account/device storage isolation. The verified WASM runtime files and Rust dependency lockfile are committed to this branch so the Worker static-assets directory contains the browser module.
 
 ## Remaining before production use
 
