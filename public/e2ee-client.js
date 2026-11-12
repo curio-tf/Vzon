@@ -88,6 +88,8 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     ? module.VzonCrypto.import_state(persisted.cryptoState)
     : new module.VzonCrypto();
 
+  const localIdentity = JSON.parse(crypto.public_identity());
+  const localFingerprint = await sha256Fingerprint(localIdentity.ed25519_identity_key, localIdentity.curve25519_identity_key);
   const sessionsByDevice = persisted?.sessionsByDevice || {};
   const identityPins = persisted?.identityPins || {};
   let keysPublished = !!persisted?.keysPublished;
@@ -226,6 +228,7 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
   }
 
   return {
+    getLocalFingerprint() { return localFingerprint; },
     publishKeys,
     async ensurePublished() { if (!keysPublished) return publishKeys(50); return { published: 0 }; },
     getDeviceBundles,
