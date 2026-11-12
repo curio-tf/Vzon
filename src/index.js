@@ -1307,28 +1307,6 @@ export default {
         const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
         const encryptedContent = typeof body.encryptedContent === "string" ? body.encryptedContent : "";
         const contentType = typeof body.contentType === "string" ? body.contentType : "text";
-        const mediaId = typeof body.mediaId === "string" ? body.mediaId : "";
-        if (mediaId && !/^[a-f0-9-]{36}$/i.test(mediaId)) {
-          return json({ error: "Invalid attachment reference." }, 400);
-        }
-        const priorMessage = mediaId ? await env.DB.prepare(
-          "SELECT id FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1"
-        ).bind(session.userId, clientMessageId).first() : null;
-        let attachmentStore = "";
-        if (mediaId) {
-          const driveAttachment = await env.DB.prepare(
-            "SELECT id, message_id AS messageId FROM google_drive_test_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND (linked_at IS NULL OR message_id = ?) LIMIT 1"
-          ).bind(mediaId, conversationId, session.userId, priorMessage?.id || "").first();
-          if (driveAttachment) attachmentStore = "drive";
-          else {
-            const localAttachment = await env.DB.prepare(
-              "SELECT id, message_id AS messageId FROM media_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND (linked_at IS NULL OR message_id = ?) LIMIT 1"
-            ).bind(mediaId, conversationId, session.userId, priorMessage?.id || "").first();
-            if (localAttachment) attachmentStore = "d1";
-          }
-          if (!attachmentStore) return json({ error: "Attachment is missing, already linked, or belongs to another conversation." }, 409);
-        }
-
         if ((!peerUserId && !/^[a-z0-9_]{3,24}$/.test(peerUsername)) ||
             peerUserId.length > 80 || peerUserId === session.userId) {
           return json({ error: "A valid recipient account or username is required." }, 400);
@@ -1723,6 +1701,28 @@ export default {
         const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
         const encryptedContent = typeof body.encryptedContent === "string" ? body.encryptedContent : "";
         const contentType = typeof body.contentType === "string" ? body.contentType : "text";
+
+        const mediaId = typeof body.mediaId === "string" ? body.mediaId : "";
+        if (mediaId && !/^[a-f0-9-]{36}$/i.test(mediaId)) {
+          return json({ error: "Invalid attachment reference." }, 400);
+        }
+        const priorMessage = mediaId ? await env.DB.prepare(
+          "SELECT id FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1"
+        ).bind(session.userId, clientMessageId).first() : null;
+        let attachmentStore = "";
+        if (mediaId) {
+          const driveAttachment = await env.DB.prepare(
+            "SELECT id, message_id AS messageId FROM google_drive_test_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND (linked_at IS NULL OR message_id = ?) LIMIT 1"
+          ).bind(mediaId, conversationId, session.userId, priorMessage?.id || "").first();
+          if (driveAttachment) attachmentStore = "drive";
+          else {
+            const localAttachment = await env.DB.prepare(
+              "SELECT id, message_id AS messageId FROM media_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND (linked_at IS NULL OR message_id = ?) LIMIT 1"
+            ).bind(mediaId, conversationId, session.userId, priorMessage?.id || "").first();
+            if (localAttachment) attachmentStore = "d1";
+          }
+          if (!attachmentStore) return json({ error: "Attachment is missing, already linked, or belongs to another conversation." }, 409);
+        }
 
         if (!/^[a-zA-Z0-9_-]{8,100}$/.test(clientMessageId)) {
           return json({ error: "A valid client message ID is required." }, 400);
