@@ -12,14 +12,17 @@ const deviceA = "33333333-3333-4333-8333-333333333333";
 const deviceA2 = "55555555-5555-4555-8555-555555555555";
 const deviceB = "44444444-4444-4444-8444-444444444444";
 const deviceC = "66666666-6666-4666-8666-666666666666";
+const deviceD = "77777777-7777-4777-8777-777777777777";
 const tokens = {
   "test-token-alice": { userId: userA, deviceId: deviceA },
   "test-token-alice-2": { userId: userA, deviceId: deviceA2 },
   "test-token-bob": { userId: userB, deviceId: deviceB },
-  "test-token-charlie": { userId: userB, deviceId: deviceC }
+  "test-token-charlie": { userId: userB, deviceId: deviceC },
+  "test-token-recovery": { userId: userB, deviceId: deviceD }
 };
 const devices = new Map();
 const media = new Map();
+let failNextPublishResponse = false;
 
 function sendJson(res, status, value) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -78,7 +81,16 @@ const server = http.createServer(async (req, res) => {
       }
       const ids = new Set(device.keys.map(k => k.id));
       for (const key of body.oneTimeKeys) if (!ids.has(key.id)) device.keys.push({ ...key, claimed: false });
+      if (failNextPublishResponse) {
+        failNextPublishResponse = false;
+        return sendJson(res, 503, { error: "Injected response loss after key storage." });
+      }
       return sendJson(res, 200, { success: true, published: body.oneTimeKeys.length });
+    }
+
+    if (req.method === "POST" && url.pathname === "/__test/fail-next-publish") {
+      failNextPublishResponse = true;
+      return sendJson(res, 200, { success: true });
     }
 
     if (req.method === "GET" && url.pathname === "/api/e2ee/keys/status") {
@@ -334,7 +346,40 @@ try {
     throw new Error("Two accounts/devices in one browser context shared E2EE identity storage.");
   }
 
-  console.log("PASS: three isolated browser devices with multi-device fan-out, untrusted-key blocking, signed prekeys, ciphertext tamper rejection and recovery, two-way Olm messaging, AES-GCM attachment encryption, encrypted session persistence, identity-change detection, and per-account/device local-storage isolation.");
+  // Simulate the server committing public prekeys while the HTTP response is
+  // lost. The browser reload must retry the same bundle with the same private
+  // key state rather than silently skipping publication or generating new keys.
+  await pageA.evaluate(async () => fetch("/__test/fail-next-publish", { method: "POST" }));
+  const recoveryConfig = { authToken: "test-token-recovery", deviceId: deviceD, userId: userB };
+  const failedPublication = await evaluate(pageA, async config => {
+    const { createVzonE2EE } = await import("/e2ee-client.js");
+    const client = await createVzonE2EE(config);
+    const fingerprint = client.getLocalFingerprint();
+    try { await client.ensurePublished(); return { failed: false, fingerprint }; }
+    catch (error) { await client.close(); return { failed: true, fingerprint, message: String(error.message || error) }; }
+  }, recoveryConfig);
+  if (!failedPublication.failed || !failedPublication.message.includes("Injected response loss")) {
+    throw new Error("The ambiguous key-publication failure was not injected as expected.");
+  }
+  const storedBeforeRetry = devices.get(deviceD);
+  if (!storedBeforeRetry || storedBeforeRetry.keys.length !== 50) {
+    throw new Error("The mock server did not retain the first key publication before losing its response.");
+  }
+  await pageA.reload();
+  await pageA.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
+  const recoveredPublication = await evaluate(pageA, async config => {
+    const { createVzonE2EE } = await import("/e2ee-client.js");
+    const client = await createVzonE2EE(config);
+    const result = await client.ensurePublished();
+    return { fingerprint: client.getLocalFingerprint(), result };
+  }, recoveryConfig);
+  if (recoveredPublication.fingerprint !== failedPublication.fingerprint ||
+      recoveredPublication.result.available !== 50 ||
+      devices.get(deviceD)?.keys.length !== 50) {
+    throw new Error("Private one-time prekeys or the exact pending publication were not recovered after reload.");
+  }
+
+  console.log("PASS: three isolated browser devices with multi-device fan-out, sender-account binding, untrusted-key blocking, signed prekeys, ciphertext tamper rejection and recovery, two-way Olm messaging, AES-GCM attachment encryption, encrypted session persistence, identity-change detection, ambiguous prekey-publication recovery, and per-account/device local-storage isolation.");
 } finally {
   await contextA.close();
   await contextA2.close();
