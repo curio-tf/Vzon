@@ -1770,12 +1770,12 @@ export default {
         }
 
         if (mediaId) {
-          if (priorMessage?.id && priorMessage.id === saved.id) {
-            const existingLink = attachmentStore === "drive"
+          const existingLink = priorMessage?.id && priorMessage.id === saved.id
+            ? (attachmentStore === "drive"
               ? await env.DB.prepare("SELECT 1 AS linked FROM google_drive_test_attachments WHERE id = ? AND message_id = ? AND linked_at IS NOT NULL LIMIT 1").bind(mediaId, saved.id).first()
-              : await env.DB.prepare("SELECT 1 AS linked FROM media_attachments WHERE id = ? AND message_id = ? AND linked_at IS NOT NULL LIMIT 1").bind(mediaId, saved.id).first();
-            if (!existingLink) return json({ error: "The existing message is linked to a different attachment." }, 409);
-          } else {
+              : await env.DB.prepare("SELECT 1 AS linked FROM media_attachments WHERE id = ? AND message_id = ? AND linked_at IS NOT NULL LIMIT 1").bind(mediaId, saved.id).first())
+            : null;
+          if (!existingLink) {
             const linked = attachmentStore === "drive"
               ? await env.DB.prepare(
                   "UPDATE google_drive_test_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND linked_at IS NULL"
