@@ -321,6 +321,126 @@ export default {
       }
     }
 
+    // Publish this authenticated device's E2EE identity and signed one-time prekeys.
+    if (url.pathname === "/api/e2ee/keys/publish" && request.method === "POST") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const raw = await readBodyLimited(request, 40000);
+        let body;
+        try { body = JSON.parse(raw); }
+        catch { return json({ error: "Invalid JSON body." }, 400); }
+
+        const ed25519 = body?.ed25519IdentityKey;
+        const curve25519 = body?.curve25519IdentityKey;
+        const keys = body?.oneTimeKeys;
+        if (body?.protocol !== "vzon-olm-v1" ||
+            typeof ed25519 !== "string" || ed25519.length < 40 || ed25519.length > 200 ||
+            typeof curve25519 !== "string" || curve25519.length < 40 || curve25519.length > 200 ||
+            !Array.isArray(keys) || keys.length < 1 || keys.length > 100) {
+          return json({ error: "Invalid E2EE key bundle." }, 400);
+        }
+
+        const existing = await env.DB.prepare(
+          "SELECT ed25519_identity_key AS ed25519, curve25519_identity_key AS curve25519 FROM e2ee_device_keys WHERE device_id = ? AND user_id = ? LIMIT 1"
+        ).bind(session.deviceId, session.userId).first();
+
+        if (existing && (existing.ed25519 !== ed25519 || existing.curve25519 !== curve25519)) {
+          return json({ error: "E2EE identity key changed. Explicit key-rotation approval is required." }, 409);
+        }
+
+        const seen = new Set();
+        const statements = [
+          env.DB.prepare(
+            `INSERT INTO e2ee_device_keys
+             (device_id, user_id, ed25519_identity_key, curve25519_identity_key, protocol, published_at)
+             VALUES (?, ?, ?, ?, 'vzon-olm-v1', CURRENT_TIMESTAMP)
+             ON CONFLICT(device_id) DO UPDATE SET published_at = CURRENT_TIMESTAMP
+             WHERE e2ee_device_keys.user_id = excluded.user_id
+               AND e2ee_device_keys.ed25519_identity_key = excluded.ed25519_identity_key
+               AND e2ee_device_keys.curve25519_identity_key = excluded.curve25519_identity_key`
+          ).bind(session.deviceId, session.userId, ed25519, curve25519)
+        ];
+
+        for (const key of keys) {
+          if (!key || typeof key.id !== "string" || key.id.length < 1 || key.id.length > 100 ||
+              typeof key.key !== "string" || key.key.length < 40 || key.key.length > 200 ||
+              typeof key.signature !== "string" || key.signature.length < 40 || key.signature.length > 200 ||
+              seen.has(key.id)) {
+            return json({ error: "Invalid or duplicate one-time prekey." }, 400);
+          }
+          seen.add(key.id);
+          statements.push(env.DB.prepare(
+            `INSERT INTO e2ee_one_time_keys (id, device_id, key_id, public_key, signature)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(device_id, key_id) DO NOTHING`
+          ).bind(crypto.randomUUID(), session.deviceId, key.id, key.key, key.signature));
+        }
+
+        await env.DB.batch(statements);
+        return json({ success: true, published: keys.length });
+      } catch (error) {
+        console.error("E2EE key publication failed:", error);
+        return json({ error: "Could not publish E2EE keys." }, 500);
+      }
+    }
+
+    // Fetch a user's device bundles and atomically claim one unused OTK per device.
+    if (url.pathname === "/api/e2ee/bundle" && request.method === "GET") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+
+        const userId = (url.searchParams.get("userId") || "").trim();
+        if (!/^[a-f0-9-]{36}$/i.test(userId)) {
+          return json({ error: "A valid target user ID is required." }, 400);
+        }
+
+        const devices = await env.DB.prepare(
+          `SELECT k.device_id AS deviceId, d.device_name AS deviceName,
+                  k.ed25519_identity_key AS ed25519IdentityKey,
+                  k.curve25519_identity_key AS curve25519IdentityKey,
+                  k.protocol, k.published_at AS publishedAt
+           FROM e2ee_device_keys k
+           JOIN devices d ON d.id = k.device_id AND d.user_id = k.user_id
+           WHERE k.user_id = ?
+           ORDER BY k.published_at ASC, k.device_id ASC
+           LIMIT 20`
+        ).bind(userId).all();
+
+        const bundles = [];
+        for (const device of (devices.results || [])) {
+          if (device.deviceId === session.deviceId) continue;
+          const oneTimeKey = await env.DB.prepare(
+            `UPDATE e2ee_one_time_keys
+             SET claimed_at = CURRENT_TIMESTAMP
+             WHERE id = (
+               SELECT id FROM e2ee_one_time_keys
+               WHERE device_id = ? AND claimed_at IS NULL
+               ORDER BY created_at ASC, id ASC
+               LIMIT 1
+             )
+             RETURNING key_id AS id, public_key AS key, signature`
+          ).bind(device.deviceId).first();
+
+          bundles.push({
+            deviceId: device.deviceId,
+            deviceName: device.deviceName,
+            protocol: device.protocol,
+            ed25519IdentityKey: device.ed25519IdentityKey,
+            curve25519IdentityKey: device.curve25519IdentityKey,
+            oneTimeKey: oneTimeKey || null
+          });
+        }
+
+        return json({ userId, devices: bundles });
+      } catch (error) {
+        console.error("E2EE bundle lookup failed:", error);
+        return json({ error: "Could not retrieve E2EE device bundles." }, 500);
+      }
+    }
+
     // Account registration
     if (
       url.pathname === "/api/register" &&
