@@ -862,6 +862,7 @@ async function remoteMessageFromRow(row){
  if(e2ee){
   try{
    const payload=JSON.parse(decoded);
+   if(payload?.version===1&&payload.kind==='text')return {...base,type:'text',text:String(payload.text||''),replyTo:payload.replyTo?String(payload.replyTo):null};
    if(payload?.version===1&&payload.kind==='sticker')return {...base,type:'sticker',text:String(payload.emoji||''),stickerUrl:''};
    if(payload?.version===1&&payload.kind==='reaction')return {...base,type:'reaction',targetMessageId:String(payload.targetMessageId||''),emoji:payload.emoji?String(payload.emoji):null};
    if(payload?.version===1&&payload.kind==='attachment'){
@@ -1393,7 +1394,7 @@ async function sendText(){
   if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
   await ensureE2EETrustForUser(c.id,c.name||'this contact');
   await ensureE2EETrustForUser(state.profile.id,'your other devices');
-  encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(String(c.id),text));
+  encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify({version:1,kind:'text',text,replyTo:replyTarget?.id?String(replyTarget.id):null})));
  }catch(error){
   console.error('V.ZON E2EE preparation failed:',error);
   toast(error.message||'Message could not be encrypted.');
