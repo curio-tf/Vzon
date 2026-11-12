@@ -143,6 +143,18 @@ try {
     throw new Error("Could not create direct conversation before prekey claim: " + directConversation.text);
   }
 
+  const unauthorizedClaim = await api(alice,
+    "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId));
+  if (unauthorizedClaim.response.status !== 403) {
+    throw new Error("Worker allowed one-time prekey claims before a direct conversation existed.");
+  }
+  const directConversation = await api(alice, "/api/conversations/direct", {
+    method: "POST", body: JSON.stringify({ peerUserId: bob.userId })
+  });
+  if (!directConversation.response.ok || !directConversation.body.conversationId) {
+    throw new Error("Could not create the direct conversation required for prekey claims: " + directConversation.text);
+  }
+
   const claims = await Promise.all([
     api(alice, "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId)),
     api(alice, "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId))
@@ -267,6 +279,13 @@ try {
   await pageBob.evaluate(({ id, fingerprint }) => realE2EE.trustDevice(id, fingerprint), {
     id: aliceBundle.deviceId, fingerprint: aliceBundle.fingerprint
   });
+
+  const realDirectConversation = await api(realAlice, "/api/conversations/direct", {
+    method: "POST", body: JSON.stringify({ peerUserId: carol.userId })
+  });
+  if (!realDirectConversation.response.ok || !realDirectConversation.body.conversationId) {
+    throw new Error("Could not create the real-browser direct conversation: " + realDirectConversation.text);
+  }
 
   const textPayload = await pageAlice.evaluate(async userId =>
     realE2EE.prepareOutgoingMessage(userId, JSON.stringify({
