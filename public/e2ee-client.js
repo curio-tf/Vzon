@@ -318,7 +318,15 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
   return {
     getLocalFingerprint() { return localFingerprint; },
     publishKeys,
-    async ensurePublished() { if (!keysPublished) return publishKeys(50); return { published: 0 }; },
+    async ensurePublished() {
+      const status = await api("/api/e2ee/keys/status");
+      const available = Number(status.availableCount || 0);
+      if (available >= 10) return { published: 0, available };
+      const count = Math.min(50, Math.max(0, 100 - available));
+      if (count < 1) return { published: 0, available };
+      const result = await publishKeys(count);
+      return { ...result, available: available + result.published };
+    },
     getDeviceBundles,
     trustDevice,
     createSession,
