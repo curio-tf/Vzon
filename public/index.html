@@ -1333,7 +1333,7 @@ async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
  }catch(sendError){
   // Only clean up on definite client rejection. A network/5xx failure can be
   // ambiguous: the message may have committed even if its response was lost.
-  if(sendError.status>=400&&sendError.status<500&&sendError.status!==404&&uploaded?.mediaId){
+  if(sendError.status>=400&&sendError.status<500&&uploaded?.mediaId){
    try{await chatApi('/api/media/'+encodeURIComponent(uploaded.mediaId)+'/delete',{method:'POST'})}
    catch(cleanupError){console.warn('Could not clean up rejected attachment:',cleanupError)}
   }
