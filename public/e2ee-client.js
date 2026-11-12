@@ -61,7 +61,7 @@ async function loadEncryptedState(db, key) {
 }
 
 async function saveEncryptedState(db, key, value) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
   const tx = db.transaction(STORE, "readwrite");
@@ -229,10 +229,10 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     if (!file || typeof file.arrayBuffer !== "function") throw new Error("A readable file or Blob is required.");
     const plain = new Uint8Array(await file.arrayBuffer());
     if (!plain.length || plain.length > 1048560) throw new Error("Attachment must be between 1 byte and 1 MB before encryption.");
-    const rawKey = crypto.getRandomValues(new Uint8Array(32));
+    const rawKey = globalThis.crypto.getRandomValues(new Uint8Array(32));
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
-    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
+    const key = await globalThis.crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+    const ciphertext = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
     if (ciphertext.length > 1048576) throw new Error("Encrypted attachment exceeds the server's 1 MB limit.");
     return {
       upload: {
@@ -281,8 +281,8 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     });
     if (!response.ok) throw new Error("Encrypted attachment download failed (" + response.status + ").");
     const ciphertext = await response.arrayBuffer();
-    const key = await crypto.subtle.importKey("raw", base64ToBytes(descriptor.key), "AES-GCM", false, ["decrypt"]);
-    const plain = await crypto.subtle.decrypt(
+    const key = await globalThis.crypto.subtle.importKey("raw", base64ToBytes(descriptor.key), "AES-GCM", false, ["decrypt"]);
+    const plain = await globalThis.crypto.subtle.decrypt(
       { name: "AES-GCM", iv: base64ToBytes(descriptor.iv) },
       key,
       ciphertext
