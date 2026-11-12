@@ -10,6 +10,8 @@ on:
       - "crypto-wasm/browser-test.html"
       - "crypto-wasm/browser-test.mjs"
       - "crypto-wasm/test-wasm.mjs"
+      - "migrations/**"
+      - "scripts/test-e2ee-migrations.py"
       - "public/e2ee-client.js"
       - "public/index.html"
       - ".github/workflows/e2ee-wasm.yml"
@@ -22,6 +24,8 @@ on:
       - "crypto-wasm/browser-test.html"
       - "crypto-wasm/browser-test.mjs"
       - "crypto-wasm/test-wasm.mjs"
+      - "migrations/**"
+      - "scripts/test-e2ee-migrations.py"
       - "public/e2ee-client.js"
       - "public/index.html"
       - ".github/workflows/e2ee-wasm.yml"
@@ -37,6 +41,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - name: Smoke-test the full D1 migration chain, including E2EE tables
+        run: python3 scripts/test-e2ee-migrations.py
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
