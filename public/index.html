@@ -851,7 +851,7 @@ async function remoteMessageFromRow(row){
     }catch(openError){
      if(String(openError.message||'').includes('Untrusted sender device')){
       const owner=String(row.senderId)===String(state.profile.id)?'your other devices':'this contact';
-      await ensureE2EETrustForUser(String(row.senderId),owner);
+      await ensureE2EETrustForUser(String(row.senderId),owner,String(envelope.senderDeviceId||''));
       decoded=await e2eeClient.openIncomingMessage(envelope);
      }else throw openError;
     }
@@ -1379,9 +1379,9 @@ async function resolveRemoteUserContact(c){
  save();renderChats();renderPeople();
  return true;
 }
-async function ensureE2EETrustForUser(userId,label){
+async function ensureE2EETrustForUser(userId,label,targetDeviceId=''){
  if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
- const devices=await e2eeClient.getDeviceBundles(String(userId),{identityOnly:true});
+ const devices=await e2eeClient.getDeviceBundles(String(userId),{identityOnly:true,deviceId:targetDeviceId||''});
  if(String(userId)!==String(state.profile.id)&&!devices.length)throw new Error('This contact has not set up an encryption identity on any device yet.');
  for(const device of devices){
   if(device.trusted)continue;
