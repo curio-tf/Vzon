@@ -211,6 +211,35 @@ try {
     }],
     localCopy: { version: 1, algorithm: "AES-256-GCM-LOCAL", iv: "MDEyMzQ1Njc4OWFiY2RlZg==", ciphertext: "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=" }
   });
+  const plaintextAttempt = await api(alice, "/api/messages/send", {
+    method: "POST",
+    body: JSON.stringify({
+      peerUserId: bob.userId,
+      clientMessageId: "worker-plaintext-0001",
+      encryptedContent: "vzon-plain-v1:dGhpcyBpcyBub3QgZW5jcnlwdGVk",
+      contentType: "text"
+    })
+  });
+  if (plaintextAttempt.response.status !== 400) {
+    throw new Error("Worker accepted a legacy plaintext message on the authenticated send route.");
+  }
+
+  const spoofedPayload = JSON.parse(encryptedContent);
+  spoofedPayload.senderDeviceId = "00000000-0000-4000-8000-000000000000";
+  spoofedPayload.envelopes[0].senderDeviceId = spoofedPayload.senderDeviceId;
+  const spoofedAttempt = await api(alice, "/api/messages/send", {
+    method: "POST",
+    body: JSON.stringify({
+      peerUserId: bob.userId,
+      clientMessageId: "worker-spoofed-device-0001",
+      encryptedContent: JSON.stringify(spoofedPayload),
+      contentType: "text"
+    })
+  });
+  if (spoofedAttempt.response.status !== 400) {
+    throw new Error("Worker accepted an E2EE payload claiming a different sender device.");
+  }
+
   const sent = await api(alice, "/api/messages/send", {
     method: "POST",
     body: JSON.stringify({
@@ -222,6 +251,18 @@ try {
   });
   if (!sent.response.ok || !sent.body.success || !sent.body.conversationId) {
     throw new Error("Worker did not accept the opaque E2EE message: " + sent.text);
+  }
+  const plaintextConversationAttempt = await api(alice,
+    "/api/conversations/" + encodeURIComponent(sent.body.conversationId) + "/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        clientMessageId: "worker-plaintext-conversation-0001",
+        encryptedContent: "vzon-plain-v1:dGhpcyBpcyBub3QgZW5jcnlwdGVk",
+        contentType: "text"
+      })
+    });
+  if (plaintextConversationAttempt.response.status !== 400) {
+    throw new Error("Worker accepted a plaintext message on the conversation send route.");
   }
   const history = await api(bob, "/api/conversations/" + encodeURIComponent(sent.body.conversationId) + "/messages?limit=10");
   const stored = history.body.messages?.find(message => message.clientMessageId === "worker-e2ee-msg-0001");
