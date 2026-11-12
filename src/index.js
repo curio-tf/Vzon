@@ -162,20 +162,20 @@ function googleDriveConfig(env) {
   return { clientId, clientSecret, redirectUri, keyBytes };
 }
 
-async function encryptGoogleTokenPayload(value, keyBytes) {
+async function encryptGoogleTokenPayload(value, keyBytes, userId) {
   const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(String(userId)) }, key, plaintext);
   return base64Url(iv) + "." + base64Url(new Uint8Array(ciphertext));
 }
 
-async function decryptGoogleTokenPayload(value, keyBytes) {
+async function decryptGoogleTokenPayload(value, keyBytes, userId) {
   const [ivPart, ciphertextPart] = String(value || "").split(".");
   if (!ivPart || !ciphertextPart) throw new Error("Stored Google token is invalid.");
   const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
   const plaintext = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: decodeBase64Url(ivPart) },
+    { name: "AES-GCM", iv: decodeBase64Url(ivPart), additionalData: new TextEncoder().encode(String(userId)) },
     key,
     decodeBase64Url(ciphertextPart)
   );
@@ -201,7 +201,7 @@ async function googleDriveAccessToken(env, userId) {
     "SELECT encrypted_tokens AS encryptedTokens FROM google_drive_connections WHERE user_id = ? LIMIT 1"
   ).bind(userId).first();
   if (!row?.encryptedTokens) throw new Error("Connect Google Drive before sending larger attachments.");
-  const tokens = await decryptGoogleTokenPayload(row.encryptedTokens, config.keyBytes);
+  const tokens = await decryptGoogleTokenPayload(row.encryptedTokens, config.keyBytes, userId);
   if (tokens.accessToken && Number(tokens.expiresAt || 0) > Date.now() + 60000) return tokens.accessToken;
   if (!tokens.refreshToken) throw new Error("Google Drive authorization expired. Reconnect your account.");
   const refreshed = await googleTokenRequest({
@@ -215,7 +215,7 @@ async function googleDriveAccessToken(env, userId) {
     accessToken: refreshed.access_token,
     expiresAt: Date.now() + Math.max(0, Number(refreshed.expires_in || 0)) * 1000
   };
-  const encrypted = await encryptGoogleTokenPayload(next, config.keyBytes);
+  const encrypted = await encryptGoogleTokenPayload(next, config.keyBytes, userId);
   await env.DB.prepare(
     "UPDATE google_drive_connections SET encrypted_tokens = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?"
   ).bind(encrypted, userId).run();
@@ -939,14 +939,14 @@ export default {
           "SELECT encrypted_tokens AS encryptedTokens FROM google_drive_connections WHERE user_id = ? LIMIT 1"
         ).bind(oauthState.userId).first();
         let previous = {};
-        if (existing?.encryptedTokens) previous = await decryptGoogleTokenPayload(existing.encryptedTokens, config.keyBytes);
+        if (existing?.encryptedTokens) previous = await decryptGoogleTokenPayload(existing.encryptedTokens, config.keyBytes, oauthState.userId);
         const refreshToken = tokens.refresh_token || previous.refreshToken;
         if (!refreshToken) return new Response("Google did not return a refresh token. Disconnect the existing V.ZON app permission in your Google Account and try again.", { status: 400 });
         const encryptedTokens = await encryptGoogleTokenPayload({
           refreshToken,
           accessToken: tokens.access_token || null,
           expiresAt: Date.now() + Math.max(0, Number(tokens.expires_in || 0)) * 1000
-        }, config.keyBytes);
+        }, config.keyBytes, oauthState.userId);
         await env.DB.prepare(
           "INSERT INTO google_drive_connections (user_id, encrypted_tokens, token_type, scope, connected_at, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET encrypted_tokens = excluded.encrypted_tokens, token_type = excluded.token_type, scope = excluded.scope, updated_at = CURRENT_TIMESTAMP"
         ).bind(oauthState.userId, encryptedTokens, tokens.token_type || "Bearer", tokens.scope || "https://www.googleapis.com/auth/drive.file").run();
@@ -970,7 +970,7 @@ export default {
         ).bind(session.userId).first();
         if (connection?.encryptedTokens) {
           try {
-            const tokens = await decryptGoogleTokenPayload(connection.encryptedTokens, config.keyBytes);
+            const tokens = await decryptGoogleTokenPayload(connection.encryptedTokens, config.keyBytes, session.userId);
             if (tokens.refreshToken) {
               await fetch("https://oauth2.googleapis.com/revoke", {
                 method: "POST",
