@@ -195,6 +195,111 @@ async function googleTokenRequest(params) {
   }
   return data;
 }
+async function googleDriveAccessToken(env, userId) {
+  const config = googleDriveConfig(env);
+  const row = await env.DB.prepare(
+    "SELECT encrypted_tokens AS encryptedTokens FROM google_drive_connections WHERE user_id = ? LIMIT 1"
+  ).bind(userId).first();
+  if (!row?.encryptedTokens) throw new Error("Connect Google Drive before sending larger attachments.");
+  const tokens = await decryptGoogleTokenPayload(row.encryptedTokens, config.keyBytes);
+  if (tokens.accessToken && Number(tokens.expiresAt || 0) > Date.now() + 60000) return tokens.accessToken;
+  if (!tokens.refreshToken) throw new Error("Google Drive authorization expired. Reconnect your account.");
+  const refreshed = await googleTokenRequest({
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    refresh_token: tokens.refreshToken,
+    grant_type: "refresh_token"
+  });
+  const next = {
+    refreshToken: tokens.refreshToken,
+    accessToken: refreshed.access_token,
+    expiresAt: Date.now() + Math.max(0, Number(refreshed.expires_in || 0)) * 1000
+  };
+  const encrypted = await encryptGoogleTokenPayload(next, config.keyBytes);
+  await env.DB.prepare(
+    "UPDATE google_drive_connections SET encrypted_tokens = ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?"
+  ).bind(encrypted, userId).run();
+  return next.accessToken;
+}
+
+function safeDriveFileName(value) {
+  const name = String(value || "attachment").replace(/[\\/\r\n\u0000-\u001f]/g, "_").trim().slice(0, 160);
+  return name || "attachment";
+}
+
+function allowedDriveTestMime(value) {
+  const mime = String(value || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  return /^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i.test(mime) ? mime : "";
+}
+
+async function readBytesLimited(request, maxBytes) {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("BODY_TOO_LARGE");
+      }
+      chunks.push(part.value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
+async function googleDriveUploadTestFile(env, userId, fileName, mimeType, bytes, attachmentId) {
+  const accessToken = await googleDriveAccessToken(env, userId);
+  const boundary = "vzon_" + crypto.randomUUID().replace(/-/g, "");
+  const metadata = JSON.stringify({
+    name: "VZON-TEST-" + fileName,
+    mimeType,
+    appProperties: { vzonTest: "true", vzonAttachmentId: attachmentId }
+  });
+  const body = new Blob([
+    "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",
+    metadata,
+    "\r\n--" + boundary + "\r\nContent-Type: " + mimeType + "\r\n\r\n",
+    bytes,
+    "\r\n--" + boundary + "--"
+  ]);
+  const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + accessToken,
+      "Content-Type": "multipart/related; boundary=" + boundary
+    },
+    body
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.id) {
+    console.error("Google Drive test upload failed:", response.status, data.error?.status || "unknown");
+    throw new Error("Google Drive could not store this test attachment.");
+  }
+  return data;
+}
+
+async function googleDriveDeleteTestFile(env, userId, driveFileId) {
+  const accessToken = await googleDriveAccessToken(env, userId);
+  const response = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(driveFileId), {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + accessToken }
+  });
+  if (!response.ok && response.status !== 404) throw new Error("Google Drive could not delete the test attachment.");
+}
+
 
 export default {
   async fetch(request, env) {
@@ -1054,6 +1159,46 @@ export default {
       }
     }
 
+
+    const googleDriveTestUploadRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/media\/google-drive-test$/i);
+    if (googleDriveTestUploadRoute && request.method === "POST") {
+      try {
+        if (!googleDriveEnabled(env)) return json({ error: "Google Drive test transfer is disabled." }, 503);
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const conversationId = googleDriveTestUploadRoute[1];
+        const membership = await env.DB.prepare(
+          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
+        ).bind(conversationId, session.userId).first();
+        if (!membership) return json({ error: "Conversation not found." }, 404);
+        const connection = await env.DB.prepare(
+          "SELECT 1 AS connected FROM google_drive_connections WHERE user_id = ? LIMIT 1"
+        ).bind(session.userId).first();
+        if (!connection) return json({ error: "Connect your own Google Drive to use larger test attachments." }, 403);
+        const declaredLength = Number(request.headers.get("Content-Length") || 0);
+        if (declaredLength > 10 * 1024 * 1024) return json({ error: "Test attachments are limited to 10 MB." }, 413);
+        let bytes;
+        try { bytes = await readBytesLimited(request, 10 * 1024 * 1024); }
+        catch (error) {
+          if (error.message === "BODY_TOO_LARGE") return json({ error: "Test attachments are limited to 10 MB." }, 413);
+          return json({ error: "Could not read the test attachment." }, 400);
+        }
+        if (!bytes.length) return json({ error: "The attachment is empty." }, 400);
+        const mimeType = allowedDriveTestMime(request.headers.get("Content-Type"));
+        if (!mimeType) return json({ error: "This test file type is not supported." }, 415);
+        const fileName = safeDriveFileName(url.searchParams.get("fileName"));
+        const attachmentId = crypto.randomUUID();
+        const driveFile = await googleDriveUploadTestFile(env, session.userId, fileName, mimeType, bytes, attachmentId);
+        await env.DB.prepare(
+          "INSERT INTO google_drive_test_attachments (id, conversation_id, owner_id, drive_file_id, file_name, mime_type, byte_size) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        ).bind(attachmentId, conversationId, session.userId, driveFile.id, fileName, mimeType, bytes.byteLength).run();
+        return json({ mediaId: attachmentId, fileName, mimeType, byteSize: bytes.byteLength, storage: "google-drive-test" }, 201);
+      } catch (error) {
+        console.error("Google Drive test upload failed:", error);
+        return json({ error: error.message || "Could not upload the test attachment to Google Drive." }, 500);
+      }
+    }
+
     const mediaUploadRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/media$/i);
     if (mediaUploadRoute && request.method === "POST") {
       try {
@@ -1236,25 +1381,58 @@ export default {
       try {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
+        const mediaId = mediaDownloadRoute[1];
         const media = await env.DB.prepare(
           `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
            FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
            WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
-        ).bind(mediaDownloadRoute[1], session.userId).first();
-        if (!media) return json({ error: "Media not found." }, 404);
-        const encoded = String(media.dataBase64 || "");
-        if (!encoded || encoded.length > 1400000) return json({ error: "Stored media is empty or invalid." }, 500);
-        const binary = atob(encoded);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        const safeName = String(media.fileName || "attachment").replace(/[\r\n"\\]/g, "_").slice(0, 160);
-        return new Response(bytes, {
+        ).bind(mediaId, session.userId).first();
+        if (media) {
+          const encoded = String(media.dataBase64 || "");
+          if (!encoded || encoded.length > 1400000) return json({ error: "Stored media is empty or invalid." }, 500);
+          const binary = atob(encoded);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          const safeName = safeDriveFileName(media.fileName);
+          return new Response(bytes, {
+            status: 200,
+            headers: {
+              ...corsHeaders,
+              "Content-Type": String(media.mimeType || "application/octet-stream"),
+              "Content-Disposition": "inline; filename=\"" + safeName + "\"",
+              "X-Vzon-File-Name": encodeURIComponent(safeName),
+              "X-Vzon-Storage-Provider": "d1-legacy",
+              "Cache-Control": "private, no-store",
+              "X-Content-Type-Options": "nosniff"
+            }
+          });
+        }
+        if (!googleDriveEnabled(env)) return json({ error: "Media not found." }, 404);
+        const driveMedia = await env.DB.prepare(
+          `SELECT a.owner_id AS ownerId, a.drive_file_id AS driveFileId, a.file_name AS fileName, a.mime_type AS mimeType, a.byte_size AS byteSize
+           FROM google_drive_test_attachments a
+           JOIN conversation_members cm ON cm.conversation_id = a.conversation_id
+           WHERE a.id = ? AND cm.user_id = ? AND a.deleted_at IS NULL LIMIT 1`
+        ).bind(mediaId, session.userId).first();
+        if (!driveMedia) return json({ error: "Media not found or deleted by its sender." }, 404);
+        const accessToken = await googleDriveAccessToken(env, driveMedia.ownerId);
+        const upstream = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(driveMedia.driveFileId) + "?alt=media", {
+          headers: { Authorization: "Bearer " + accessToken }
+        });
+        if (!upstream.ok || !upstream.body) {
+          console.error("Google Drive test download failed:", upstream.status);
+          return json({ error: "The sender's Google Drive file is currently unavailable." }, 502);
+        }
+        const safeName = safeDriveFileName(driveMedia.fileName);
+        return new Response(upstream.body, {
           status: 200,
           headers: {
             ...corsHeaders,
-            "Content-Type": String(media.mimeType || "application/octet-stream"),
+            "Content-Type": String(driveMedia.mimeType || "application/octet-stream"),
+            "Content-Length": String(driveMedia.byteSize),
             "Content-Disposition": "inline; filename=\"" + safeName + "\"",
             "X-Vzon-File-Name": encodeURIComponent(safeName),
+            "X-Vzon-Storage-Provider": "google-drive-test",
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff"
           }
@@ -1262,6 +1440,27 @@ export default {
       } catch (error) {
         console.error("Media download failed:", error);
         return json({ error: "Could not download media." }, 500);
+      }
+    }
+
+    const googleDriveTestDeleteRoute = url.pathname.match(/^\/api\/media\/([a-f0-9-]{36})\/delete$/i);
+    if (googleDriveTestDeleteRoute && request.method === "POST") {
+      try {
+        if (!googleDriveEnabled(env)) return json({ error: "Google Drive test transfer is disabled." }, 503);
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const file = await env.DB.prepare(
+          "SELECT drive_file_id AS driveFileId FROM google_drive_test_attachments WHERE id = ? AND owner_id = ? AND deleted_at IS NULL LIMIT 1"
+        ).bind(googleDriveTestDeleteRoute[1], session.userId).first();
+        if (!file) return json({ error: "Attachment not found." }, 404);
+        await googleDriveDeleteTestFile(env, session.userId, file.driveFileId);
+        await env.DB.prepare(
+          "UPDATE google_drive_test_attachments SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ? AND deleted_at IS NULL"
+        ).bind(googleDriveTestDeleteRoute[1], session.userId).run();
+        return json({ success: true, futureDownloadsBlocked: true });
+      } catch (error) {
+        console.error("Google Drive test deletion failed:", error);
+        return json({ error: "Could not delete the test attachment." }, 500);
       }
     }
 
