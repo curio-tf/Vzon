@@ -263,7 +263,7 @@ try {
     clientMessageId: "real-worker-text-001",
     encryptedContent: JSON.stringify(textPayload)
   });
-  if (realSend.status !== 200 || !realSend.body.success || !realSend.body.conversationId) {
+  if (realSend.status !== 201 || !realSend.body.success || !realSend.body.conversationId) {
     throw new Error("Real Worker rejected encrypted text: " + JSON.stringify(realSend));
   }
   const realHistory = await pageBob.evaluate(async data => {
