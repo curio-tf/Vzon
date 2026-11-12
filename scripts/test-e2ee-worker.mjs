@@ -149,20 +149,16 @@ try {
   const emptyClaim = await api(alice, "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId));
   if (emptyClaim.body.devices?.[0]?.oneTimeKey !== null) throw new Error("A claimed prekey was returned a second time.");
 
-  // Replaying the exact same 100-key publication at a full inventory must
-  // succeed idempotently rather than being mistaken for an over-cap upload.
-  const fullBundle = {
-    ...keyBundle(60, Array.from({ length: 100 }, (_, index) => "bob-full-" + index)),
-    ed25519IdentityKey: bobPublicBundle.ed25519IdentityKey,
-    curve25519IdentityKey: bobPublicBundle.curve25519IdentityKey
-  };
-  const fullPublish = await api(bob, "/api/e2ee/keys/publish", {
+  // Use a separate device to test a full 100-key inventory and exact retry.
+  const fullInventoryAccount = await registerAndLogin("e2eefull");
+  const fullBundle = keyBundle(60, Array.from({ length: 100 }, (_, index) => "full-otk-" + index));
+  const fullPublish = await api(fullInventoryAccount, "/api/e2ee/keys/publish", {
     method: "POST", body: JSON.stringify(fullBundle)
   });
   if (!fullPublish.response.ok || fullPublish.body.stored !== 100) {
     throw new Error("Could not fill the prekey inventory for the idempotency test: " + fullPublish.text);
   }
-  const fullRetry = await api(bob, "/api/e2ee/keys/publish", {
+  const fullRetry = await api(fullInventoryAccount, "/api/e2ee/keys/publish", {
     method: "POST", body: JSON.stringify(fullBundle)
   });
   if (!fullRetry.response.ok || fullRetry.body.published !== 0 || fullRetry.body.stored !== 100) {
