@@ -1517,9 +1517,26 @@ async function sendSticker(st){
    await ensureE2EETrustForUser(c.id,c.name||'this contact');
    await ensureE2EETrustForUser(state.profile.id,'your other devices');
    const conversationId=await ensureRemoteConversation(c);
-   const encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify({version:1,kind:'sticker',emoji:st})));
-   const sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId:rand(),encryptedContent,contentType:'sticker'})});
-   const message=await remoteMessageFromRow(sent.message);if(!message)throw new Error('Sticker could not be confirmed by the server.');c.messages.push(message)
+   if(c.pendingStickerE2EE&&c.pendingStickerE2EE.sticker!==st){
+    await e2eeClient.discardOutgoingMessage(c.pendingStickerE2EE.clientMessageId);
+    delete c.pendingStickerE2EE;
+   }
+   let pending=c.pendingStickerE2EE?.sticker===st?c.pendingStickerE2EE:null;
+   const clientMessageId=pending?.clientMessageId||rand();
+   if(!pending){pending={sticker:st,clientMessageId,encryptedContent:''};c.pendingStickerE2EE=pending;save();}
+   if(!pending.encryptedContent){
+    pending.encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(
+     String(c.id),JSON.stringify({version:1,kind:'sticker',emoji:st}),clientMessageId
+    ));
+    save();
+   }
+   const sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{
+    method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:pending.encryptedContent,contentType:'sticker'})
+   });
+   const message=await remoteMessageFromRow(sent.message);
+   if(!message)throw new Error('Sticker could not be confirmed by the server.');
+   await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
+   delete c.pendingStickerE2EE;c.messages.push(message);
   }else c.messages.push({id:rand(),from:'me',type:'sticker',text:st.startsWith('data:image/')?'Custom sticker':st,stickerUrl:st.startsWith('data:image/')?st:'',time:Date.now()});
   save();renderMessages();renderChats()
  }catch(error){toast('Sticker could not be sent: '+(error.message||'connection failed'))}
