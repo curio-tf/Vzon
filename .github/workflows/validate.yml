@@ -17,10 +17,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - name: Show runner Node.js version
+        run: node --version
       - name: Validate Worker JavaScript
         run: node scripts/check.mjs worker
 
@@ -30,10 +28,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - name: Show runner Node.js version
+        run: node --version
       - name: Validate inline frontend JavaScript
         run: node scripts/check.mjs frontend
 
@@ -43,9 +39,7 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - name: Show runner Node.js version
+        run: node --version
       - name: Validate E2EE proof-of-concept files
         run: node scripts/check.mjs e2ee
