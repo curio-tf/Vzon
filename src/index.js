@@ -441,6 +441,23 @@ export default {
         ).bind(userId, requestedDeviceId, requestedDeviceId).all();
 
         const identityOnly = url.searchParams.get("identityOnly") === "1";
+        if (!identityOnly && userId !== session.userId) {
+          const sharedDirect = await env.DB.prepare(
+            `SELECT 1 AS allowed
+             FROM conversations c
+             JOIN conversation_members sender
+               ON sender.conversation_id = c.id AND sender.user_id = ?
+             JOIN conversation_members recipient
+               ON recipient.conversation_id = c.id AND recipient.user_id = ?
+             WHERE c.type = 'direct'
+               AND (SELECT COUNT(*) FROM conversation_members
+                    WHERE conversation_id = c.id) = 2
+             LIMIT 1`
+          ).bind(session.userId, userId).first();
+          if (!sharedDirect) {
+            return json({ error: "Create or open the direct conversation before claiming one-time prekeys." }, 403);
+          }
+        }
         const bundles = [];
         for (const device of (devices.results || [])) {
           if (device.deviceId === session.deviceId) continue;
