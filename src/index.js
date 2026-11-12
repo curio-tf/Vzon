@@ -19,6 +19,37 @@ function json(data, status = 200) {
   });
 }
 
+function isValidE2EEMessagePayload(value, authenticatedDeviceId) {
+  let payload;
+  try { payload = JSON.parse(value); } catch { return false; }
+  if (!payload || payload.version !== 1 || payload.protocol !== "vzon-olm-v1" ||
+      payload.senderDeviceId !== authenticatedDeviceId ||
+      !Array.isArray(payload.envelopes) || payload.envelopes.length < 1 ||
+      payload.envelopes.length > 40) return false;
+
+  const recipients = new Set();
+  for (const envelope of payload.envelopes) {
+    const body = envelope?.body;
+    if (!envelope || envelope.version !== 1 || envelope.protocol !== "vzon-olm-v1" ||
+        envelope.senderDeviceId !== authenticatedDeviceId ||
+        !/^[a-f0-9-]{36}$/i.test(String(envelope.recipientDeviceId || "")) ||
+        recipients.has(envelope.recipientDeviceId) ||
+        typeof envelope.sessionId !== "string" || !envelope.sessionId || envelope.sessionId.length > 128 ||
+        !body || body.version !== 1 || body.algorithm !== "vzon-olm-v1" ||
+        ![0, 1].includes(body.message_type) ||
+        typeof body.ciphertext !== "string" || body.ciphertext.length < 16 || body.ciphertext.length > 100000) {
+      return false;
+    }
+    recipients.add(envelope.recipientDeviceId);
+  }
+
+  const localCopy = payload.localCopy;
+  return !!localCopy && localCopy.version === 1 &&
+    localCopy.algorithm === "AES-256-GCM-LOCAL" &&
+    typeof localCopy.iv === "string" && localCopy.iv.length >= 16 &&
+    typeof localCopy.ciphertext === "string" && localCopy.ciphertext.length >= 16;
+}
+
 function base64Url(bytes) {
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
@@ -1120,6 +1151,9 @@ export default {
         if (encryptedContent.length < 16 || encryptedContent.length > 120000) {
           return json({ error: "Message payload is invalid or too large." }, 400);
         }
+        if (!isValidE2EEMessagePayload(encryptedContent, session.deviceId)) {
+          return json({ error: "Message must contain a valid E2EE envelope for this authenticated device." }, 400);
+        }
         if (contentType !== "text") {
           return json({ error: "This endpoint currently accepts text messages only." }, 415);
         }
@@ -1417,6 +1451,9 @@ export default {
         }
         if (encryptedContent.length < 16 || encryptedContent.length > 120000) {
           return json({ error: "Encrypted message payload is invalid or too large." }, 400);
+        }
+        if (!isValidE2EEMessagePayload(encryptedContent, session.deviceId)) {
+          return json({ error: "Message must contain a valid E2EE envelope for this authenticated device." }, 400);
         }
         if (!["text", "image", "video", "audio", "file", "sticker", "reaction"].includes(contentType)) {
           return json({ error: "Unsupported message type." }, 400);
