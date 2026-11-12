@@ -1453,8 +1453,19 @@ export default {
         const driveMedia = await env.DB.prepare(
           `SELECT a.owner_id AS ownerId, a.drive_file_id AS driveFileId, a.file_name AS fileName, a.mime_type AS mimeType, a.byte_size AS byteSize
            FROM google_drive_test_attachments a
-           JOIN conversation_members cm ON cm.conversation_id = a.conversation_id
-           WHERE a.id = ? AND cm.user_id = ? AND a.deleted_at IS NULL LIMIT 1`
+           WHERE a.id = ?
+             AND a.deleted_at IS NULL
+             AND EXISTS (
+               SELECT 1 FROM conversation_members recipient_member
+               WHERE recipient_member.conversation_id = a.conversation_id
+                 AND recipient_member.user_id = ?
+             )
+             AND EXISTS (
+               SELECT 1 FROM conversation_members sender_member
+               WHERE sender_member.conversation_id = a.conversation_id
+                 AND sender_member.user_id = a.owner_id
+             )
+           LIMIT 1`
         ).bind(mediaId, session.userId).first();
         if (!driveMedia) return json({ error: "Media not found or deleted by its sender." }, 404);
         const accessToken = await googleDriveAccessToken(env, driveMedia.ownerId);
