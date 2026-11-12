@@ -42,9 +42,19 @@ async function getOrCreateStorageKey(db) {
     ["encrypt", "decrypt"]
   );
   const writeTx = db.transaction(STORE, "readwrite");
-  writeTx.objectStore(STORE).put(key, DEVICE_KEY);
-  await transactionDone(writeTx);
-  return key;
+  const writeDone = transactionDone(writeTx);
+  try {
+    await requestResult(writeTx.objectStore(STORE).add(key, DEVICE_KEY));
+    await writeDone;
+    return key;
+  } catch (error) {
+    await writeDone.catch(() => {});
+    const retryTx = db.transaction(STORE, "readonly");
+    const winner = await requestResult(retryTx.objectStore(STORE).get(DEVICE_KEY));
+    await transactionDone(retryTx);
+    if (winner) return winner;
+    throw error;
+  }
 }
 
 async function loadEncryptedState(db, key) {
