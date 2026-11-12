@@ -169,7 +169,12 @@ try {
   await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceIdentity);
 
   const firstEnvelope = await evaluate(pageA, async userId =>
-    e2ee.prepareOutgoingMessage(userId, "Alice to Bob"), userB);
+    e2ee.prepareOutgoingMessage(userId, "Alice to Bob", "browser-test-message-001"), userB);
+  const exactRetryEnvelope = await evaluate(pageA, async userId =>
+    e2ee.prepareOutgoingMessage(userId, "Alice to Bob", "browser-test-message-001"), userB);
+  if (JSON.stringify(firstEnvelope) !== JSON.stringify(exactRetryEnvelope)) {
+    throw new Error("A retry changed the already-prepared ciphertext envelope.");
+  }
   const alteredEnvelope = JSON.parse(JSON.stringify(firstEnvelope));
   const cipher = alteredEnvelope.envelopes[0].body.ciphertext;
   alteredEnvelope.envelopes[0].body.ciphertext = (cipher[0] === "A" ? "B" : "A") + cipher.slice(1);
