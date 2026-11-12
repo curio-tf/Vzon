@@ -117,8 +117,9 @@ try {
   const alice = await registerAndLogin("e2eealice");
   const bob = await registerAndLogin("e2eebob");
 
+  const bobPublicBundle = keyBundle(40, ["bob-otk-1", "bob-otk-2"]);
   const published = await api(bob, "/api/e2ee/keys/publish", {
-    method: "POST", body: JSON.stringify(keyBundle(40, ["bob-otk-1", "bob-otk-2"]))
+    method: "POST", body: JSON.stringify(bobPublicBundle)
   });
   if (!published.response.ok || published.body.published !== 2) {
     throw new Error("Signed prekey publication failed: " + published.text);
@@ -150,7 +151,11 @@ try {
 
   // Replaying the exact same 100-key publication at a full inventory must
   // succeed idempotently rather than being mistaken for an over-cap upload.
-  const fullBundle = keyBundle(60, Array.from({ length: 100 }, (_, index) => "bob-full-" + index));
+  const fullBundle = {
+    ...keyBundle(60, Array.from({ length: 100 }, (_, index) => "bob-full-" + index)),
+    ed25519IdentityKey: bobPublicBundle.ed25519IdentityKey,
+    curve25519IdentityKey: bobPublicBundle.curve25519IdentityKey
+  };
   const fullPublish = await api(bob, "/api/e2ee/keys/publish", {
     method: "POST", body: JSON.stringify(fullBundle)
   });
