@@ -161,18 +161,18 @@ try {
   const bobIdentity = await evaluate(pageA, async userId => {
     return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
   }, userB);
-  const aliceIdentity = await evaluate(pageB, async userId => {
-    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA);
-  }, userA);
-  const aliceSecondDeviceIdentity = await evaluate(pageA, async userId => {
-    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA2);
-  }, userA);
-  const alicePrimaryIdentityOnSecond = await evaluate(pageA2, async userId => {
-    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA);
-  }, userA);
-  const aliceSecondIdentityOnBob = await evaluate(pageB, async userId => {
-    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA2);
-  }, userA);
+  const aliceIdentity = await evaluate(pageB, async ({ userId, deviceId }) => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceId);
+  }, { userId: userA, deviceId: deviceA });
+  const aliceSecondDeviceIdentity = await evaluate(pageA, async ({ userId, deviceId }) => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceId);
+  }, { userId: userA, deviceId: deviceA2 });
+  const alicePrimaryIdentityOnSecond = await evaluate(pageA2, async ({ userId, deviceId }) => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceId);
+  }, { userId: userA, deviceId: deviceA });
+  const aliceSecondIdentityOnBob = await evaluate(pageB, async ({ userId, deviceId }) => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceId);
+  }, { userId: userA, deviceId: deviceA2 });
   const bobIdentityOnAliceSecond = await evaluate(pageA2, async userId => {
     return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
   }, userB);
