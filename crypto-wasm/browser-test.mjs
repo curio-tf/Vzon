@@ -274,6 +274,7 @@ try {
   if (attachmentOnLinkedDevice !== "secret attachment payload") {
     throw new Error("Encrypted attachment did not fan out to the sender's linked device.");
   }
+  await evaluate(pageA, async id => e2ee.acknowledgeOutgoingMessage(id), "browser-attachment-0001");
 
   const retryClientMessageId = "browser-retry-0001";
   const retryEnvelopeBeforeReload = await evaluate(pageA, async ({ userId, id }) =>
