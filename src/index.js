@@ -1209,9 +1209,19 @@ export default {
         const fileName = safeDriveFileName(url.searchParams.get("fileName"));
         const attachmentId = crypto.randomUUID();
         const driveFile = await googleDriveUploadTestFile(env, session.userId, fileName, mimeType, bytes, attachmentId);
-        await env.DB.prepare(
-          "INSERT INTO google_drive_test_attachments (id, conversation_id, owner_id, drive_file_id, file_name, mime_type, byte_size) VALUES (?, ?, ?, ?, ?, ?, ?)"
-        ).bind(attachmentId, conversationId, session.userId, driveFile.id, fileName, mimeType, bytes.byteLength).run();
+        try {
+          await env.DB.prepare(
+            "INSERT INTO google_drive_test_attachments (id, conversation_id, owner_id, drive_file_id, file_name, mime_type, byte_size) VALUES (?, ?, ?, ?, ?, ?, ?)"
+          ).bind(attachmentId, conversationId, session.userId, driveFile.id, fileName, mimeType, bytes.byteLength).run();
+        } catch (metadataError) {
+          // Do not leave an untracked Drive object if its V.ZON metadata could not be saved.
+          try {
+            if (driveFile?.id) await googleDriveDeleteTestFile(env, session.userId, driveFile.id);
+          } catch (cleanupError) {
+            console.error("Orphaned Google Drive test upload cleanup failed:", cleanupError);
+          }
+          throw metadataError;
+        }
         return json({ mediaId: attachmentId, fileName, mimeType, byteSize: bytes.byteLength, storage: "google-drive-test" }, 201);
       } catch (error) {
         console.error("Google Drive test upload failed:", error);
