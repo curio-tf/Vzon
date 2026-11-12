@@ -208,27 +208,27 @@ try {
   const alteredEnvelope = JSON.parse(JSON.stringify(firstEnvelope));
   const cipher = alteredEnvelope.envelopes[0].body.ciphertext;
   alteredEnvelope.envelopes[0].body.ciphertext = (cipher[0] === "A" ? "B" : "A") + cipher.slice(1);
-  const tamperResult = await evaluate(pageB, async envelope => {
-    try { await e2ee.openIncomingMessage(envelope, userA); return "unexpectedly-decrypted"; }
+  const tamperResult = await evaluate(pageB, async ({ envelope, senderUserId }) => {
+    try { await e2ee.openIncomingMessage(envelope, senderUserId); return "unexpectedly-decrypted"; }
     catch (error) { return String(error.message || error); }
-  }, alteredEnvelope);
+  }, { envelope: alteredEnvelope, senderUserId: userA });
   if (tamperResult === "unexpectedly-decrypted") throw new Error("Tampered Olm ciphertext was accepted.");
-  const firstText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope, userA), firstEnvelope);
+  const firstText = await evaluate(pageB, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: firstEnvelope, senderUserId: userA });
   if (firstText !== "Alice to Bob") throw new Error("Valid message failed after tamper attempt.");
-  const firstTextOnAliceSecondDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope, userA), firstEnvelope);
+  const firstTextOnAliceSecondDevice = await evaluate(pageA2, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: firstEnvelope, senderUserId: userA });
   if (firstTextOnAliceSecondDevice !== "Alice to Bob") throw new Error("Sender's linked device did not receive the encrypted self-sync copy.");
 
   const replyEnvelope = await evaluate(pageB, async userId => e2ee.prepareOutgoingMessage(userId, "Bob to Alice"), userA);
-  const misattributed = await evaluate(pageA, async envelope => {
-    try { await e2ee.openIncomingMessage(envelope, userA); return "unexpectedly-accepted"; }
+  const misattributed = await evaluate(pageA, async ({ envelope, senderUserId }) => {
+    try { await e2ee.openIncomingMessage(envelope, senderUserId); return "unexpectedly-accepted"; }
     catch (error) { return String(error.message || error); }
-  }, replyEnvelope);
+  }, { envelope: replyEnvelope, senderUserId: userA });
   if (!misattributed.includes("does not belong to the account")) {
     throw new Error("A trusted device identity was accepted under the wrong sender account.");
   }
-  const replyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope, userB), replyEnvelope);
+  const replyText = await evaluate(pageA, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: replyEnvelope, senderUserId: userB });
   if (replyText !== "Bob to Alice") throw new Error("Bob-to-Alice decryption failed.");
-  const replyTextOnAliceSecond = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope, userB), replyEnvelope);
+  const replyTextOnAliceSecond = await evaluate(pageA2, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: replyEnvelope, senderUserId: userB });
   if (replyTextOnAliceSecond !== "Bob to Alice") throw new Error("Reply did not fan out to the sender's linked device.");
 
   const prepared = await evaluate(pageA, async () => {
@@ -257,20 +257,20 @@ try {
     e2ee.prepareOutgoingMessage(userId, JSON.stringify(descriptor), "browser-attachment-0001"), {
       userId: userB, descriptor: attachmentDescriptor
     });
-  const attachment = await evaluate(pageB, async envelope => {
-    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope, userA));
+  const attachment = await evaluate(pageB, async ({ envelope, senderUserId }) => {
+    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope, senderUserId));
     const result = await e2ee.openAttachmentDescriptor(descriptor);
     return { text: await result.blob.text(), fileName: result.fileName, mimeType: result.mimeType };
-  }, attachmentEnvelope);
+  }, { envelope: attachmentEnvelope, senderUserId: userA });
   if (attachment.text !== "secret attachment payload" ||
       attachment.fileName !== "private-note.txt" || attachment.mimeType !== "text/plain") {
     throw new Error("Encrypted attachment round-trip failed.");
   }
-  const attachmentOnLinkedDevice = await evaluate(pageA2, async envelope => {
-    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope, userA));
+  const attachmentOnLinkedDevice = await evaluate(pageA2, async ({ envelope, senderUserId }) => {
+    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope, senderUserId));
     const result = await e2ee.openAttachmentDescriptor(descriptor);
     return await result.blob.text();
-  }, attachmentEnvelope);
+  }, { envelope: attachmentEnvelope, senderUserId: userA });
   if (attachmentOnLinkedDevice !== "secret attachment payload") {
     throw new Error("Encrypted attachment did not fan out to the sender's linked device.");
   }
@@ -295,9 +295,9 @@ try {
   if (JSON.stringify(retryEnvelopeBeforeReload) !== JSON.stringify(retryEnvelopeAfterReload)) {
     throw new Error("Retry after reload did not reuse the exact pending ciphertext.");
   }
-  const retryText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope, userA), retryEnvelopeAfterReload);
+  const retryText = await evaluate(pageB, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: retryEnvelopeAfterReload, senderUserId: userA });
   if (retryText !== "Retry must reuse identical ciphertext") throw new Error("Persisted outbox envelope failed to decrypt.");
-  const retryTextOnLinkedDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope, userA), retryEnvelopeAfterReload);
+  const retryTextOnLinkedDevice = await evaluate(pageA2, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: retryEnvelopeAfterReload, senderUserId: userA });
   if (retryTextOnLinkedDevice !== "Retry must reuse identical ciphertext") throw new Error("Retry envelope did not reach the sender's linked device.");
   await evaluate(pageA, async id => e2ee.acknowledgeOutgoingMessage(id), retryClientMessageId);
 
@@ -306,11 +306,11 @@ try {
   if (JSON.stringify(firstEnvelope) !== JSON.stringify(retryAfterReload)) {
     throw new Error("The exact retry envelope did not survive browser reload.");
   }
-  const localCopyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope, userA), firstEnvelope);
+  const localCopyText = await evaluate(pageA, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: firstEnvelope, senderUserId: userA });
   if (localCopyText !== "Alice to Bob") throw new Error("Encrypted local sender copy failed after reload.");
   const afterReloadEnvelope = await evaluate(pageA, async userId =>
     e2ee.prepareOutgoingMessage(userId, "Session survived reload"), userB);
-  const afterReloadText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope, userA), afterReloadEnvelope);
+  const afterReloadText = await evaluate(pageB, async ({ envelope, senderUserId }) => e2ee.openIncomingMessage(envelope, senderUserId), { envelope: afterReloadEnvelope, senderUserId: userA });
   if (afterReloadText !== "Session survived reload") throw new Error("Persisted sessions failed after reload.");
 
   const storedBob = devices.get(deviceB);
