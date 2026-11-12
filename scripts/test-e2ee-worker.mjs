@@ -116,6 +116,7 @@ try {
 
   const alice = await registerAndLogin("e2eealice");
   const bob = await registerAndLogin("e2eebob");
+  const carol = await registerAndLogin("e2eecarol");
 
   const published = await api(bob, "/api/e2ee/keys/publish", {
     method: "POST", body: JSON.stringify(keyBundle(40, ["bob-otk-1", "bob-otk-2"]))
@@ -222,7 +223,7 @@ try {
   await openRealDevice(pageBob, bob);
 
   const bobBundle = await pageAlice.evaluate(async userId =>
-    (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], bob.userId);
+    (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], carol.userId);
   const aliceBundle = await pageBob.evaluate(async userId =>
     (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], alice.userId);
   if (!bobBundle || !aliceBundle) throw new Error("Real Worker did not return both browser device identities.");
@@ -236,7 +237,7 @@ try {
   const textPayload = await pageAlice.evaluate(async userId =>
     realE2EE.prepareOutgoingMessage(userId, JSON.stringify({
       version: 1, kind: "text", text: "REAL WORKER E2EE TEST"
-    }), "real-worker-text-001"), bob.userId);
+    }), "real-worker-text-001"), carol.userId);
   if (JSON.stringify(textPayload).includes("REAL WORKER E2EE TEST")) {
     throw new Error("Plaintext appeared in the real Worker test envelope.");
   }
@@ -246,14 +247,14 @@ try {
         Authorization: "Bearer " + data.token, "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        peerUserId: data.peerUserId, peerUsername: "e2eebob",
+        peerUserId: data.peerUserId, peerUsername: "e2eecarol",
         clientMessageId: data.clientMessageId,
         encryptedContent: data.encryptedContent, contentType: "text"
       })
     });
     return { status: response.status, body: await response.json() };
   }, {
-    token: alice.token, peerUserId: bob.userId,
+    token: alice.token, peerUserId: carol.userId,
     clientMessageId: "real-worker-text-001",
     encryptedContent: JSON.stringify(textPayload)
   });
@@ -265,7 +266,7 @@ try {
       headers: { Authorization: "Bearer " + data.token }, cache: "no-store"
     });
     return { status: response.status, body: await response.json() };
-  }, { conversationId: realSend.body.conversationId, token: bob.token });
+  }, { conversationId: realSend.body.conversationId, token: carol.token });
   const storedEncryptedText = realHistory.body.messages?.find(message => message.clientMessageId === "real-worker-text-001");
   if (realHistory.status !== 200 || storedEncryptedText?.encryptedContent !== JSON.stringify(textPayload)) {
     throw new Error("Real Worker did not persist the exact opaque Olm envelope.");
@@ -300,7 +301,7 @@ try {
   };
   const mediaPayload = await pageAlice.evaluate(async data =>
     realE2EE.prepareOutgoingMessage(data.peerUserId, JSON.stringify(data.descriptor), data.clientMessageId), {
-      peerUserId: bob.userId, descriptor: mediaDescriptor, clientMessageId: "real-worker-media-001"
+      peerUserId: carol.userId, descriptor: mediaDescriptor, clientMessageId: "real-worker-media-001"
     });
   const mediaSent = await pageAlice.evaluate(async data => {
     const response = await fetch("/api/conversations/" + encodeURIComponent(data.conversationId) + "/messages", {
@@ -327,7 +328,7 @@ try {
     const body = await response.json();
     return body.messages?.find(message => message.clientMessageId === data.clientMessageId);
   }, {
-    conversationId: realSend.body.conversationId, token: bob.token,
+    conversationId: realSend.body.conversationId, token: carol.token,
     clientMessageId: "real-worker-media-001"
   });
   const openedDescriptor = await pageBob.evaluate(async row =>
