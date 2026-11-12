@@ -350,6 +350,13 @@ export default {
           return json({ error: "E2EE identity key changed. Explicit key-rotation approval is required." }, 409);
         }
 
+        const availableCount = await env.DB.prepare(
+          "SELECT COUNT(*) AS count FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL"
+        ).bind(session.deviceId).first();
+        if (Number(availableCount?.count || 0) + keys.length > 100) {
+          return json({ error: "This device already has enough unused one-time prekeys. Claim or wait for existing keys before replenishing." }, 409);
+        }
+
         const seen = new Set();
         const statements = [
           env.DB.prepare(
