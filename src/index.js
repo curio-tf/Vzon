@@ -424,7 +424,9 @@ export default {
           `SELECT k.device_id AS deviceId, d.device_name AS deviceName,
                   k.ed25519_identity_key AS ed25519IdentityKey,
                   k.curve25519_identity_key AS curve25519IdentityKey,
-                  k.protocol, k.published_at AS publishedAt
+                  k.protocol, k.published_at AS publishedAt,
+                  (SELECT COUNT(*) FROM e2ee_one_time_keys otk
+                   WHERE otk.device_id = k.device_id AND otk.claimed_at IS NULL) AS availablePrekeys
            FROM e2ee_device_keys k
            JOIN devices d ON d.id = k.device_id AND d.user_id = k.user_id
            WHERE k.user_id = ?
@@ -455,6 +457,7 @@ export default {
             protocol: device.protocol,
             ed25519IdentityKey: device.ed25519IdentityKey,
             curve25519IdentityKey: device.curve25519IdentityKey,
+            availablePrekeys: Number(device.availablePrekeys || 0),
             oneTimeKey: oneTimeKey || null
           });
         }
