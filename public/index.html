@@ -846,7 +846,16 @@ async function remoteMessageFromRow(row){
    const envelope=JSON.parse(stored);
    if(envelope?.version===1&&envelope.protocol==='vzon-olm-v1'&&Array.isArray(envelope.envelopes)){
     if(!e2eeClient)throw new Error('This device has no active E2EE session.');
-    decoded=await e2eeClient.openIncomingMessage(envelope);e2ee=true;
+    try{
+     decoded=await e2eeClient.openIncomingMessage(envelope);
+    }catch(openError){
+     if(String(openError.message||'').includes('Untrusted sender device')){
+      const owner=String(row.senderId)===String(state.profile.id)?'your other devices':'this contact';
+      await ensureE2EETrustForUser(String(row.senderId),owner);
+      decoded=await e2eeClient.openIncomingMessage(envelope);
+     }else throw openError;
+    }
+    e2ee=true;
    }
   }catch(error){
    let created=String(row.createdAt||'');if(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?$/.test(created))created=created.replace(' ','T')+'Z';
