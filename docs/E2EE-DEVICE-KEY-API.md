@@ -46,7 +46,7 @@ The server can see account/device identifiers, public keys, key-claim timing, an
 ## Client integration status
 
 - The Rust crypto core uses vodozemac Olm v1. Private account/session state stays in the WASM object; exported state is encrypted locally with WebCrypto AES-GCM before IndexedDB persistence.
-- The browser adapter publishes keys, pins peer identity keys, requires fingerprint confirmation, establishes per-device sessions, fans messages out to the recipient's and sender's other registered devices, and stores a locally encrypted sender copy.
+- The browser adapter publishes keys, pins peer identity keys, requires fingerprint confirmation, establishes per-device sessions, fans messages out to the recipient's and sender's other registered devices, stores a locally encrypted sender copy, and retains exact ciphertext in an encrypted outbox until the server confirms the message.
 - Direct one-to-one text, stickers, reactions, and attachments are wired through E2EE in the prototype chat client. Attachments use random AES-256-GCM file keys; the file key, IV, original filename, MIME type and size are carried inside an Olm-encrypted message. The server receives only encrypted file bytes and opaque upload metadata.
 - The chat client's legacy Base64 encoder has been removed. Legacy messages already stored in the database can still be decoded for history, but those old messages were not E2EE when originally sent.
 - The app exposes the local device fingerprint in Settings and blocks first-time sends until the user confirms the peer device fingerprint. Changed identity keys are blocked.
