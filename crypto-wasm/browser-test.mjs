@@ -171,10 +171,10 @@ try {
   const firstEnvelope = await evaluate(pageA, async userId =>
     e2ee.prepareOutgoingMessage(userId, "Alice to Bob"), userB);
   const alteredEnvelope = JSON.parse(JSON.stringify(firstEnvelope));
-  const cipher = alteredEnvelope.body.ciphertext;
-  alteredEnvelope.body.ciphertext = (cipher[0] === "A" ? "B" : "A") + cipher.slice(1);
+  const cipher = alteredEnvelope.envelopes[0].body.ciphertext;
+  alteredEnvelope.envelopes[0].body.ciphertext = (cipher[0] === "A" ? "B" : "A") + cipher.slice(1);
   const tamperResult = await evaluate(pageB, async envelope => {
-    try { await e2ee.decryptEnvelope(envelope); return "unexpectedly-decrypted"; }
+    try { await e2ee.decryptEnvelope(envelope.envelopes[0]); return "unexpectedly-decrypted"; }
     catch (error) { return String(error.message || error); }
   }, alteredEnvelope);
   if (tamperResult === "unexpectedly-decrypted") throw new Error("Tampered Olm ciphertext was accepted.");
