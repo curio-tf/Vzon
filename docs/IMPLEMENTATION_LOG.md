@@ -82,3 +82,27 @@ This file is the durable handoff record for work on the Google Drive test-integr
 3. After every code change, update this log with the commit SHA, exact behavior changed, and what was/wasn't verified.
 4. Never claim a test, deployment, migration, or production change unless a tool confirms it.
 5. Do not modify the checkpoint branch, merge PRs, deploy, configure Cloudflare, or touch real user data without explicit user authorization.
+
+
+## 2026-11-12 — E2EE v2 backend integration (separate branch)
+
+Branch: `e2ee-v2-integration-2026-11-12`, based on Google Drive test branch head `9190d331a41ff245fcb8b8b785f85d05ef92f7ab`.
+
+Implemented:
+- Added `src/e2ee/worker.js` with authenticated E2EE endpoints for device registration, signed prekey upload/claim, per-device ciphertext send/pull/ack, and device revocation.
+- Wired those routes into `src/index.js` using V.ZON's existing session authentication, including the authenticated device ID.
+- Restricted E2EE directory and message access to users who share a direct conversation; self-device synchronization is permitted.
+- Added `migrations/0009_e2ee_v2.sql` creating isolated `e2ee_*` tables and indexes. No existing V.ZON tables were altered.
+- Fixed the prekey claim rate-limit race in the new Worker handler: reservation and hourly count check are performed in one conditional SQLite INSERT ... RETURNING statement. This replaces the prior read-then-write race in the supplied ZIP.
+
+Commits:
+- `b9e9d83cdb35e1631c15846b2f24ec04bd07e53a` — add E2EE Worker endpoints
+- `45e96719cbe5ffe760b062b2f831e03ae3dd01a9` — add migration 0009
+- `0a28a3f7fc42c287a89e1635732f4829ec3bace1` — wire Worker endpoints into V.ZON authentication and direct-conversation authorization
+
+Validation and limits:
+- Migration SQL executed successfully in an in-memory SQLite database; all five E2EE tables and both indexes were present. This is not a Cloudflare D1 migration test.
+- The concurrent rate-limit test could not be run because the user-visible Python analysis tool was temporarily unavailable.
+- No CI run was created by the push; GitHub Actions API showed zero runs for this branch at the time checked.
+- Frontend engine integration is NOT complete yet. The legacy `/api/messages/send` Base64 path remains active and must not be represented as E2EE.
+- No Cloudflare migration, secret change, deployment, merge, or production data operation was performed.
