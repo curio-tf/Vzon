@@ -4,7 +4,7 @@ use wasm_bindgen::prelude::*;
 use vodozemac::{
     base64_decode, base64_encode, Curve25519PublicKey, Ed25519PublicKey,
     Ed25519Signature,
-    olm::{Account, AccountPickle, OlmMessage, PreKeyMessage, Session, SessionConfig, SessionPickle},
+    olm::{Account, AccountPickle, OlmMessage, Session, SessionConfig, SessionPickle},
 };
 
 const BUNDLE_DOMAIN: &str = "VZON-OLM-OTK-v1";
@@ -18,7 +18,7 @@ struct PublicOneTimeKey {
 
 #[derive(Serialize, Deserialize)]
 struct PublicBundle {
-    protocol: &'static str,
+    protocol: String,
     ed25519_identity_key: String,
     curve25519_identity_key: String,
     one_time_keys: Vec<PublicOneTimeKey>,
@@ -56,7 +56,6 @@ impl VzonCrypto {
             return Err(err("one_time_key_count must be between 1 and 100"));
         }
         self.account.generate_one_time_keys(one_time_key_count);
-        self.account.generate_fallback_key();
 
         let ed = self.account.ed25519_key().to_base64();
         let curve = self.account.curve25519_key().to_base64();
@@ -65,14 +64,14 @@ impl VzonCrypto {
         for (id, key) in self.account.one_time_keys() {
             let id = id.to_base64();
             let key = key.to_base64();
-            let signed = format!("{BUNDLE_DOMAIN}|{id}|{key}");
+            let signed = format!("{BUNDLE_DOMAIN}|{ed}|{curve}|{id}|{key}");
             let signature = self.account.sign(signed.as_bytes()).to_base64();
             keys.push(PublicOneTimeKey { id, key, signature });
         }
         keys.sort_by(|a, b| a.id.cmp(&b.id));
 
         serde_json::to_string(&PublicBundle {
-            protocol: "vzon-olm-v1",
+            protocol: "vzon-olm-v1".to_owned(),
             ed25519_identity_key: ed,
             curve25519_identity_key: curve,
             one_time_keys: keys,
@@ -97,7 +96,7 @@ impl VzonCrypto {
         let curve = Curve25519PublicKey::from_base64(remote_curve25519).map_err(js_err)?;
         let otk = Curve25519PublicKey::from_base64(remote_otk).map_err(js_err)?;
         let signature = Ed25519Signature::from_base64(remote_signature).map_err(js_err)?;
-        let signed = format!("{BUNDLE_DOMAIN}|{remote_otk_id}|{remote_otk}");
+        let signed = format!("{BUNDLE_DOMAIN}|{remote_ed25519}|{remote_curve25519}|{remote_otk_id}|{remote_otk}");
         ed.verify(signed.as_bytes(), &signature).map_err(js_err)?;
 
         let session = self.account
