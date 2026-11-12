@@ -258,7 +258,7 @@ try {
       userId: userB, descriptor: attachmentDescriptor
     });
   const attachment = await evaluate(pageB, async envelope => {
-    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope));
+    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope, userA));
     const result = await e2ee.openAttachmentDescriptor(descriptor);
     return { text: await result.blob.text(), fileName: result.fileName, mimeType: result.mimeType };
   }, attachmentEnvelope);
@@ -267,7 +267,7 @@ try {
     throw new Error("Encrypted attachment round-trip failed.");
   }
   const attachmentOnLinkedDevice = await evaluate(pageA2, async envelope => {
-    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope));
+    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope, userA));
     const result = await e2ee.openAttachmentDescriptor(descriptor);
     return await result.blob.text();
   }, attachmentEnvelope);
