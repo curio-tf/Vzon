@@ -262,6 +262,9 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
         throw error;
       }
       if (!hasSession(device.deviceId)) {
+        if (Number(device.availablePrekeys || 0) < 1) {
+          throw new Error("No unused signed prekey is available for device " + device.deviceId + ".");
+        }
         const [bundle] = await getDeviceBundles(device.userId, { deviceId: device.deviceId });
         if (!bundle?.oneTimeKey) throw new Error("No unused signed prekey is available for device " + device.deviceId + ".");
         missingSessions.push(bundle);
