@@ -875,11 +875,22 @@ export default {
         const conversationId = mediaUploadRoute[1];
         const membership = await env.DB.prepare("SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
-        const byteLength = Number(request.headers.get("Content-Length") || 0);
+        const byteLength = Number(request.headers.get("X-Vzon-File-Size") || request.headers.get("Content-Length") || 0);
         const maxBytes = 50 * 1024 * 1024;
-        if (!Number.isSafeInteger(byteLength) || byteLength < 1) return json({ error: "A valid Content-Length is required." }, 411);
+        if (!Number.isSafeInteger(byteLength) || byteLength < 1) return json({ error: "A valid file size is required." }, 411);
         if (byteLength > maxBytes) return json({ error: "Media must be 50 MB or smaller." }, 413);
         if (!request.body) return json({ error: "The uploaded file is empty." }, 400);
+        let receivedBytes = 0;
+        const limitedBody = request.body.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            receivedBytes += chunk.byteLength;
+            if (receivedBytes > maxBytes) throw new Error("MEDIA_TOO_LARGE");
+            controller.enqueue(chunk);
+          },
+          flush() {
+            if (receivedBytes !== byteLength) throw new Error("MEDIA_SIZE_MISMATCH");
+          }
+        }));
         const mimeType = String(request.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim().toLowerCase().slice(0, 120);
         const allowedMime = /^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i;
         if (!allowedMime.test(mimeType)) return json({ error: "This file type is not supported." }, 415);
@@ -887,7 +898,7 @@ export default {
         try { fileName = decodeURIComponent(request.headers.get("X-Vzon-File-Name") || "attachment"); } catch {}
         fileName = String(fileName).replace(/[\\/\r\n\0]/g, "_").trim().slice(0, 180) || "attachment";
         const id = crypto.randomUUID();
-        await env.MEDIA.put(id, request.body, {
+        await env.MEDIA.put(id, limitedBody, {
           httpMetadata: { contentType: mimeType },
           customMetadata: { ownerId: session.userId, conversationId, fileName }
         });
