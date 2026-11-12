@@ -1214,13 +1214,25 @@ export default {
             "INSERT INTO google_drive_test_attachments (id, conversation_id, owner_id, drive_file_id, file_name, mime_type, byte_size) VALUES (?, ?, ?, ?, ?, ?, ?)"
           ).bind(attachmentId, conversationId, session.userId, driveFile.id, fileName, mimeType, bytes.byteLength).run();
         } catch (metadataError) {
-          // Do not leave an untracked Drive object if its V.ZON metadata could not be saved.
+          // D1 can report a failed write after the row was committed. Reconcile before
+          // deleting the Drive object, otherwise a valid attachment could be broken.
           try {
-            if (driveFile?.id) await googleDriveDeleteTestFile(env, session.userId, driveFile.id);
-          } catch (cleanupError) {
-            console.error("Orphaned Google Drive test upload cleanup failed:", cleanupError);
+            const persisted = await env.DB.prepare(
+              "SELECT 1 AS saved FROM google_drive_test_attachments WHERE id = ? AND owner_id = ? AND drive_file_id = ? LIMIT 1"
+            ).bind(attachmentId, session.userId, driveFile?.id || "").first();
+            if (persisted) {
+              console.warn("Google Drive attachment metadata write returned an error, but the row exists.");
+            } else {
+              if (driveFile?.id) await googleDriveDeleteTestFile(env, session.userId, driveFile.id);
+              throw metadataError;
+            }
+          } catch (reconciliationError) {
+            if (reconciliationError === metadataError) throw metadataError;
+            // If D1 cannot be queried, preserve the Drive file: deleting it could
+            // invalidate a row whose commit status is unknown.
+            console.error("Google Drive attachment metadata reconciliation failed; preserving uploaded file:", reconciliationError);
+            throw metadataError;
           }
-          throw metadataError;
         }
         return json({ mediaId: attachmentId, fileName, mimeType, byteSize: bytes.byteLength, storage: "google-drive-test" }, 201);
       } catch (error) {
