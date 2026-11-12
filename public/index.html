@@ -927,7 +927,7 @@ async function loadRemoteMedia(message,force=false){
    let fileName=message.name||'Attachment';
    if(message.encryptedAttachment){
     if(!e2eeClient)throw new Error('E2EE is not initialized on this device.');
-    const opened=await e2eeClient.openAttachmentDescriptor(message.encryptedAttachment);
+    const opened=await e2eeClient.openAttachmentDescriptor(message.encryptedAttachment,await serverBlob.arrayBuffer());
     blob=opened.blob;mime=opened.mimeType;fileName=opened.fileName;
    }else{
     try{fileName=decodeURIComponent(response.headers.get('X-Vzon-File-Name')||fileName)}catch(_){}
