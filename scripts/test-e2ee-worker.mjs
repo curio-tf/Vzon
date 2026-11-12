@@ -220,7 +220,7 @@ try {
   }
 
   await openRealDevice(pageAlice, alice);
-  await openRealDevice(pageBob, bob);
+  await openRealDevice(pageBob, carol);
 
   const bobBundle = await pageAlice.evaluate(async userId =>
     (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], carol.userId);
