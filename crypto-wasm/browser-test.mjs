@@ -196,6 +196,9 @@ try {
 
   const firstEnvelope = await evaluate(pageA, async userId =>
     e2ee.prepareOutgoingMessage(userId, "Alice to Bob", "browser-test-message-001"), userB);
+  if (JSON.stringify(firstEnvelope).includes("Alice to Bob")) {
+    throw new Error("Plaintext appeared in the outgoing E2EE envelope.");
+  }
   const exactRetryEnvelope = await evaluate(pageA, async userId =>
     e2ee.prepareOutgoingMessage(userId, "Alice to Bob", "browser-test-message-001"), userB);
   if (JSON.stringify(firstEnvelope) !== JSON.stringify(exactRetryEnvelope)) {
@@ -223,6 +226,11 @@ try {
   const prepared = await evaluate(pageA, async () => {
     return e2ee.prepareAttachment(new File(["secret attachment payload"], "private-note.txt", { type: "text/plain" }));
   });
+  if (JSON.stringify(prepared.upload).includes("secret attachment payload") ||
+      prepared.upload.fileName !== "encrypted.bin" ||
+      prepared.upload.mimeType !== "application/octet-stream") {
+    throw new Error("Attachment plaintext or identifying metadata leaked into the upload.");
+  }
   const upload = await pageA.evaluate(async ({ upload, token }) => {
     const response = await fetch("/api/conversations/55555555-5555-4555-8555-555555555555/media", {
       method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
