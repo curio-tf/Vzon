@@ -1797,7 +1797,7 @@ export default {
                   "UPDATE media_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND linked_at IS NULL"
                 ).bind(saved.id, mediaId, conversationId, session.userId).run();
             if (Number(linked?.meta?.changes || 0) !== 1) {
-              return json({ error: "Message saved, but its attachment could not be linked. Retry sending with the same message ID." }, 409);
+              return json({ error: "Message was saved, but attachment linking needs a retry with the same message ID." }, 500);
             }
           }
         }
