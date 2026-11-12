@@ -1300,10 +1300,11 @@ async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
  if(!driveConnected&&blob.size>1048576)throw new Error('Attachments are limited to 1 MB unless your Google Drive is connected.');
  let conversationId=await ensureRemoteConversation(c),uploaded;
  if(driveConnected){
-  const uploadUrl='/api/conversations/'+encodeURIComponent(conversationId)+'/media/google-drive-test?fileName='+encodeURIComponent(fileName||'attachment');
-  const response=await fetch(uploadUrl,{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+authToken,'Content-Type':mimeType},body:blob});
-  uploaded=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(uploaded.error||'Google Drive test upload failed ('+response.status+').');
+  const uploadDriveFile=async(id)=>{const uploadUrl='/api/conversations/'+encodeURIComponent(id)+'/media/google-drive-test?fileName='+encodeURIComponent(fileName||'attachment');const response=await fetch(uploadUrl,{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+authToken,'Content-Type':mimeType},body:blob});const data=await response.json().catch(()=>({}));return {response,data}};
+  let result=await uploadDriveFile(conversationId);
+  if(result.response.status===404){c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);result=await uploadDriveFile(conversationId)}
+  uploaded=result.data;
+  if(!result.response.ok)throw new Error(uploaded.error||'Google Drive test upload failed ('+result.response.status+').');
  }else{
   const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});
   const dataBase64=dataUrl.split(',')[1]||'';
