@@ -378,6 +378,16 @@ try {
     conversationId: realSend.body.conversationId, token: carol.token,
     clientMessageId: "real-worker-media-001"
   });
+  const mediaEnvelopeForBob = mediaPayload.envelopes.find(envelope => envelope.recipientDeviceId === carol.deviceId);
+  const textEnvelopeForBob = textPayload.envelopes.find(envelope => envelope.recipientDeviceId === carol.deviceId);
+  console.log("E2EE ratchet diagnostics:", JSON.stringify({
+    textSessionId: textEnvelopeForBob?.sessionId,
+    textMessageType: textEnvelopeForBob?.body?.message_type,
+    mediaSessionId: mediaEnvelopeForBob?.sessionId,
+    mediaMessageType: mediaEnvelopeForBob?.body?.message_type,
+    senderSessionAfterMedia: await pageAlice.evaluate(id => realE2EE.hasSession(id), carol.deviceId),
+    recipientSessionBeforeMedia: await pageBob.evaluate(id => realE2EE.hasSession(id), realAlice.deviceId)
+  }));
   const openedDescriptor = await pageBob.evaluate(async row =>
     JSON.parse(await realE2EE.openIncomingMessage(JSON.parse(row.encryptedContent), row.senderId)), mediaRow);
   const openedRealMedia = await pageBob.evaluate(async descriptor => {
