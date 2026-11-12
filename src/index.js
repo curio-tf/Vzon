@@ -1074,7 +1074,7 @@ export default {
         const headers = {
           ...corsHeaders,
           "Content-Type": String(media.mimeType || "application/octet-stream"),
-          "Content-Disposition": "inline; filename=\\"" + safeName + "\\"",
+          "Content-Disposition": 'inline; filename="' + safeName + '"',
           "X-Vzon-File-Name": encodeURIComponent(safeName),
           "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff"
