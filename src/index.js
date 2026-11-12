@@ -393,6 +393,21 @@ export default {
       }
     }
 
+    // Report the authenticated device's remaining public prekey inventory.
+    if (url.pathname === "/api/e2ee/keys/status" && request.method === "GET") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const result = await env.DB.prepare(
+          "SELECT COUNT(*) AS availableCount FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL"
+        ).bind(session.deviceId).first();
+        return json({ availableCount: Number(result?.availableCount || 0) });
+      } catch (error) {
+        console.error("E2EE key status failed:", error);
+        return json({ error: "Could not retrieve E2EE key status." }, 500);
+      }
+    }
+
     // Fetch a user's device bundles and atomically claim one unused OTK per device.
     if (url.pathname === "/api/e2ee/bundle" && request.method === "GET") {
       try {
