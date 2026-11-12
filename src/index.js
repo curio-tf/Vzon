@@ -1311,16 +1311,19 @@ export default {
         if (mediaId && !/^[a-f0-9-]{36}$/i.test(mediaId)) {
           return json({ error: "Invalid attachment reference." }, 400);
         }
+        const priorMessage = mediaId ? await env.DB.prepare(
+          "SELECT id FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1"
+        ).bind(session.userId, clientMessageId).first() : null;
         let attachmentStore = "";
         if (mediaId) {
           const driveAttachment = await env.DB.prepare(
-            "SELECT id FROM google_drive_test_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND linked_at IS NULL LIMIT 1"
-          ).bind(mediaId, conversationId, session.userId).first();
+            "SELECT id, message_id AS messageId FROM google_drive_test_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND (linked_at IS NULL OR message_id = ?) LIMIT 1"
+          ).bind(mediaId, conversationId, session.userId, priorMessage?.id || "").first();
           if (driveAttachment) attachmentStore = "drive";
           else {
             const localAttachment = await env.DB.prepare(
-              "SELECT id FROM media_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND linked_at IS NULL LIMIT 1"
-            ).bind(mediaId, conversationId, session.userId).first();
+              "SELECT id, message_id AS messageId FROM media_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND (linked_at IS NULL OR message_id = ?) LIMIT 1"
+            ).bind(mediaId, conversationId, session.userId, priorMessage?.id || "").first();
             if (localAttachment) attachmentStore = "d1";
           }
           if (!attachmentStore) return json({ error: "Attachment is missing, already linked, or belongs to another conversation." }, 409);
@@ -1767,15 +1770,22 @@ export default {
         }
 
         if (mediaId) {
-          const linked = attachmentStore === "drive"
-            ? await env.DB.prepare(
-                "UPDATE google_drive_test_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND linked_at IS NULL"
-              ).bind(saved.id, mediaId, conversationId, session.userId).run()
-            : await env.DB.prepare(
-                "UPDATE media_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND linked_at IS NULL"
-              ).bind(saved.id, mediaId, conversationId, session.userId).run();
-          if (Number(linked?.meta?.changes || 0) !== 1) {
-            return json({ error: "Message saved, but its attachment could not be linked. Retry sending with the same message ID." }, 409);
+          if (priorMessage?.id && priorMessage.id === saved.id) {
+            const existingLink = attachmentStore === "drive"
+              ? await env.DB.prepare("SELECT 1 AS linked FROM google_drive_test_attachments WHERE id = ? AND message_id = ? AND linked_at IS NOT NULL LIMIT 1").bind(mediaId, saved.id).first()
+              : await env.DB.prepare("SELECT 1 AS linked FROM media_attachments WHERE id = ? AND message_id = ? AND linked_at IS NOT NULL LIMIT 1").bind(mediaId, saved.id).first();
+            if (!existingLink) return json({ error: "The existing message is linked to a different attachment." }, 409);
+          } else {
+            const linked = attachmentStore === "drive"
+              ? await env.DB.prepare(
+                  "UPDATE google_drive_test_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND linked_at IS NULL"
+                ).bind(saved.id, mediaId, conversationId, session.userId).run()
+              : await env.DB.prepare(
+                  "UPDATE media_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND linked_at IS NULL"
+                ).bind(saved.id, mediaId, conversationId, session.userId).run();
+            if (Number(linked?.meta?.changes || 0) !== 1) {
+              return json({ error: "Message saved, but its attachment could not be linked. Retry sending with the same message ID." }, 409);
+            }
           }
         }
 
