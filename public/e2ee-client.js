@@ -102,6 +102,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
   const localFingerprint = await sha256Fingerprint(localIdentity.ed25519_identity_key, localIdentity.curve25519_identity_key);
   const sessionsByDevice = persisted?.sessionsByDevice || {};
   const identityPins = persisted?.identityPins || {};
+  const pendingOutbox = persisted?.pendingOutbox || {};
   let keysPublished = !!persisted?.keysPublished;
 
   async function persist() {
@@ -111,6 +112,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       cryptoState,
       sessionsByDevice,
       identityPins,
+      pendingOutbox,
       keysPublished
     });
   }
@@ -193,7 +195,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     await persist();
   }
 
-  async function createSession(device) {
+  async function createSession(device, persistAfter = true) {
     const pin = identityPins[device.deviceId];
     if (!pin || !pin.trusted) throw new Error("Verify and trust this device's fingerprint before messaging.");
     if (!device.oneTimeKey) throw new Error("This device has no unused one-time prekey. Ask it to replenish its keys.");
@@ -205,7 +207,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       device.oneTimeKey.signature
     );
     sessionsByDevice[device.deviceId] = sessionId;
-    await persist();
+    if (persistAfter) await persist();
     return sessionId;
   }
 
@@ -233,14 +235,19 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     return new TextDecoder().decode(clear);
   }
 
-  async function prepareOutgoingMessage(peerUserId, plaintext) {
+  async function prepareOutgoingMessage(peerUserId, plaintext, clientMessageId = "") {
+    if (clientMessageId && pendingOutbox[clientMessageId]) return pendingOutbox[clientMessageId];
+
     const peerDevices = await getDeviceBundles(peerUserId, { identityOnly: true });
     if (!peerDevices.length) throw new Error("The recipient has no registered E2EE device yet.");
     const ownDevices = await getDeviceBundles(userId, { identityOnly: true });
     const allDevices = [...peerDevices, ...ownDevices];
     const uniqueDevices = [...new Map(allDevices.map(device => [device.deviceId, device])).values()];
-    const envelopes = [];
 
+    // Preflight every identity and every required prekey before advancing any
+    // message ratchet. This avoids partially encrypted fan-out when one device
+    // has no usable signed prekey.
+    const missingSessions = [];
     for (const device of uniqueDevices) {
       if (!device.trusted) {
         const error = new Error("UNTRUSTED_DEVICE: Verify this device fingerprint before sending: " + device.fingerprint);
@@ -251,19 +258,38 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       if (!hasSession(device.deviceId)) {
         const [bundle] = await getDeviceBundles(device.userId, { deviceId: device.deviceId });
         if (!bundle?.oneTimeKey) throw new Error("No unused signed prekey is available for device " + device.deviceId + ".");
-        await createSession(bundle);
+        missingSessions.push(bundle);
       }
-      envelopes.push(await encryptForDevice(device.deviceId, plaintext));
     }
 
-    const localCopy = await encryptLocal(plaintext);
-    return {
+    for (const bundle of missingSessions) await createSession(bundle, false);
+    const envelopes = [];
+    for (const device of uniqueDevices) {
+      envelopes.push(await encryptForDevice(device.deviceId, plaintext, false));
+    }
+
+    const payload = {
       version: 1,
       protocol: "vzon-olm-v1",
       senderDeviceId: deviceId,
       envelopes,
-      localCopy
+      localCopy: await encryptLocal(plaintext)
     };
+    if (clientMessageId) pendingOutbox[clientMessageId] = payload;
+    await persist();
+    return payload;
+  }
+
+  async function acknowledgeOutgoingMessage(clientMessageId) {
+    if (!clientMessageId || !pendingOutbox[clientMessageId]) return;
+    delete pendingOutbox[clientMessageId];
+    await persist();
+  }
+
+  async function discardOutgoingMessage(clientMessageId) {
+    if (!clientMessageId || !pendingOutbox[clientMessageId]) return;
+    delete pendingOutbox[clientMessageId];
+    await persist();
   }
 
   async function openIncomingMessage(payload) {
@@ -279,11 +305,11 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     return decryptEnvelope(envelope);
   }
 
-  async function encryptForDevice(recipientDeviceId, plaintext) {
+  async function encryptForDevice(recipientDeviceId, plaintext, persistAfter = true) {
     const sessionId = sessionsByDevice[recipientDeviceId];
     if (!sessionId) throw new Error("No established E2EE session for this device.");
     const body = JSON.parse(crypto.encrypt(sessionId, String(plaintext)));
-    await persist();
+    if (persistAfter) await persist();
     return {
       version: 1,
       protocol: "vzon-olm-v1",
@@ -451,6 +477,8 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     createSession,
     hasSession,
     prepareOutgoingMessage,
+    acknowledgeOutgoingMessage,
+    discardOutgoingMessage,
     openIncomingMessage,
     encryptLocal,
     decryptLocal,
