@@ -379,13 +379,18 @@ export default {
 
         const results = await env.DB.batch(statements);
         const published = results.reduce((total, result) => total + Number(result?.meta?.changes || 0), 0);
-        const inventory = await env.DB.prepare(
-          "SELECT COUNT(*) AS count FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL"
-        ).bind(session.deviceId).first();
-        if (Number(inventory?.count || 0) >= 100 && published < keys.length) {
-          return json({ error: "Prekey inventory reached its 100-key limit. Retry after keys are claimed.", published }, 409);
+        // Treat a repeated publication as success when every submitted key
+        // already exists. This matters when the server committed a batch but
+        // the response was lost before the client could mark keys uploaded.
+        const submittedIds = keys.map(key => key.id);
+        const stored = await env.DB.prepare(
+          `SELECT COUNT(*) AS count FROM e2ee_one_time_keys
+           WHERE device_id = ? AND key_id IN (${submittedIds.map(() => "?").join(",")})`
+        ).bind(session.deviceId, ...submittedIds).first();
+        if (Number(stored?.count || 0) !== keys.length) {
+          return json({ error: "Not all submitted prekeys could be stored. Retry after inventory is available.", published }, 409);
         }
-        return json({ success: true, published });
+        return json({ success: true, published, stored: Number(stored.count || 0) });
       } catch (error) {
         console.error("E2EE key publication failed:", error);
         return json({ error: "Could not publish E2EE keys." }, 500);
