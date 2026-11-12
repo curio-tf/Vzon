@@ -15,6 +15,7 @@ on:
     paths:
       - "crypto-wasm/**"
       - "public/e2ee-client.js"
+      - "public/index.html"
       - ".github/workflows/e2ee-wasm.yml"
   workflow_dispatch:
 
