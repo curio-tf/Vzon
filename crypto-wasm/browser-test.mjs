@@ -159,6 +159,12 @@ try {
   }, userA);
   if (!bobIdentity || !aliceIdentity) throw new Error("Peer device identity was not published.");
 
+  const untrustedResult = await evaluate(pageA, async device => {
+    try { await e2ee.createSession(device); return "unexpectedly-created"; }
+    catch (error) { return String(error.message || error); }
+  }, bobIdentity);
+  if (!untrustedResult.includes("Verify and trust")) throw new Error("Untrusted identity was not blocked.");
+
   await evaluate(pageA, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), bobIdentity);
   await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceIdentity);
 
@@ -173,8 +179,16 @@ try {
   if (!aliceSession || !bobSession) throw new Error("Olm sessions were not established.");
 
   const firstEnvelope = await evaluate(pageA, async id => e2ee.encryptForDevice(id, "Alice to Bob"), deviceB);
+  const alteredEnvelope = JSON.parse(JSON.stringify(firstEnvelope));
+  const cipher = alteredEnvelope.body.ciphertext;
+  alteredEnvelope.body.ciphertext = (cipher[0] === "A" ? "B" : "A") + cipher.slice(1);
+  const tamperResult = await evaluate(pageB, async envelope => {
+    try { await e2ee.decryptEnvelope(envelope); return "unexpectedly-decrypted"; }
+    catch (error) { return String(error.message || error); }
+  }, alteredEnvelope);
+  if (tamperResult === "unexpectedly-decrypted") throw new Error("Tampered Olm ciphertext was accepted.");
   const firstText = await evaluate(pageB, async envelope => e2ee.decryptEnvelope(envelope), firstEnvelope);
-  if (firstText !== "Alice to Bob") throw new Error("Alice-to-Bob decryption failed.");
+  if (firstText !== "Alice to Bob") throw new Error("Valid message failed after tamper attempt.");
 
   const replyEnvelope = await evaluate(pageB, async id => e2ee.encryptForDevice(id, "Bob to Alice"), deviceA);
   const replyText = await evaluate(pageA, async envelope => e2ee.decryptEnvelope(envelope), replyEnvelope);
@@ -212,7 +226,15 @@ try {
   const afterReloadText = await evaluate(pageB, async envelope => e2ee.decryptEnvelope(envelope), afterReloadEnvelope);
   if (afterReloadText !== "Session survived reload") throw new Error("Persisted sessions failed after reload.");
 
-  console.log("PASS: two isolated browser devices, key publication, identity pinning, signed prekeys, two-way Olm messaging, AES-GCM attachment encryption, and encrypted session persistence across reload.");
+  const storedBob = devices.get(deviceB);
+  storedBob.ed25519IdentityKey = (storedBob.ed25519IdentityKey[0] === "A" ? "B" : "A") + storedBob.ed25519IdentityKey.slice(1);
+  const changedIdentity = await evaluate(pageA, async userId => {
+    try { await e2ee.getDeviceBundles(userId, { identityOnly: true }); return "unexpectedly-accepted"; }
+    catch (error) { return String(error.message || error); }
+  }, userB);
+  if (!changedIdentity.includes("KEY_CHANGED")) throw new Error("Changed peer identity was not detected.");
+
+  console.log("PASS: two isolated browser devices, untrusted-key blocking, signed prekeys, ciphertext tamper rejection and recovery, two-way Olm messaging, AES-GCM attachment encryption, encrypted session persistence, and identity-change detection.");
 } finally {
   await contextA.close();
   await contextB.close();
