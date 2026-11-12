@@ -1426,7 +1426,14 @@ export default {
         const media = await env.DB.prepare(
           `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
            FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
-           WHERE m.id = ? AND cm.user_id = ? AND m.linked_at IS NOT NULL LIMIT 1`
+           WHERE m.id = ? AND cm.user_id = ? AND m.linked_at IS NOT NULL
+             AND (m.message_id IS NULL OR EXISTS (
+               SELECT 1 FROM messages linked_message
+               WHERE linked_message.id = m.message_id
+                 AND linked_message.conversation_id = m.conversation_id
+                 AND linked_message.sender_id = m.owner_id
+             ))
+           LIMIT 1`
         ).bind(mediaId, session.userId).first();
         if (media) {
           const encoded = String(media.dataBase64 || "");
@@ -1455,6 +1462,12 @@ export default {
            WHERE a.id = ?
              AND a.deleted_at IS NULL
              AND a.linked_at IS NOT NULL
+             AND (a.message_id IS NULL OR EXISTS (
+               SELECT 1 FROM messages linked_message
+               WHERE linked_message.id = a.message_id
+                 AND linked_message.conversation_id = a.conversation_id
+                 AND linked_message.sender_id = a.owner_id
+             ))
              AND EXISTS (
                SELECT 1 FROM conversation_members recipient_member
                WHERE recipient_member.conversation_id = a.conversation_id
