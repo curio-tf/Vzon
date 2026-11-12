@@ -830,10 +830,10 @@ async function renderGoogleDriveSettings(){
   const status=await chatApi('/api/integrations/google-drive/status');
   if(!status.enabled){render('Cloud storage','Connect your own Google Drive for larger attachments.','', 'Google Drive test integration is not enabled on this server.');return}
   if(status.connected){
-   render('Google Drive connected','Your own Google Drive is linked. This test build does not yet send attachments through Drive.','yes','Disconnect Google Drive');
+   render('Google Drive connected','Your own Drive is connected. In this test build, remote attachments use it (up to 10 MB). Files are NOT end-to-end encrypted yet — use dummy files only.','yes','Disconnect Google Drive');
    $('googleDriveAction').onclick=async()=>{const button=$('googleDriveAction');button.disabled=true;button.textContent='Disconnecting…';try{await chatApi('/api/integrations/google-drive/disconnect',{method:'POST'});toast('Google Drive disconnected.');renderGoogleDriveSettings()}catch(error){toast(error.message);button.disabled=false;button.textContent='Disconnect Google Drive'}};
   }else{
-   render('Google Drive not connected','Only the files you authorize for V.ZON will be accessible. This test build is for dummy files only.','yes','Connect Google Drive');
+   render('Google Drive not connected','Connect your own Drive for test attachments up to 10 MB. Files are NOT end-to-end encrypted yet — use dummy files only.','yes','Connect Google Drive');
    $('googleDriveAction').onclick=async()=>{const button=$('googleDriveAction');button.disabled=true;button.textContent='Opening Google…';let popup=null;try{popup=window.open('about:blank','vzon-google-drive','popup,width=520,height=680');const data=await chatApi('/api/integrations/google-drive/connect',{method:'POST'});if(popup)popup.location.href=data.authorizationUrl;else window.location.href=data.authorizationUrl;button.textContent='Waiting for Google…'}catch(error){if(popup)popup.close();toast(error.message);button.disabled=false;button.textContent='Connect Google Drive'}};
   }
  }catch(error){render('Cloud storage','Google Drive connection status could not be loaded.','',error.message)}
