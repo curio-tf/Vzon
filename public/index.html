@@ -1232,10 +1232,15 @@ const initialPosition=initialChatPositionFor===String(current)&&c.messages.lengt
    }
    const pending=m.pendingReactionE2EE?.emoji===(emoji||null)?m.pendingReactionE2EE:null;
    const clientMessageId=pending?.clientMessageId||rand();
-   const encryptedContent=pending?.encryptedContent||JSON.stringify(await e2eeClient.prepareOutgoingMessage(
-    String(c.id),JSON.stringify({version:1,kind:'reaction',targetMessageId:String(id),emoji:emoji||null}),clientMessageId
-   ));
-   if(!pending){m.pendingReactionE2EE={emoji:emoji||null,clientMessageId,encryptedContent};save();}
+   if(!pending){m.pendingReactionE2EE={emoji:emoji||null,clientMessageId,encryptedContent:''};save();}
+   const activePending=m.pendingReactionE2EE;
+   if(!activePending.encryptedContent){
+    activePending.encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(
+     String(c.id),JSON.stringify({version:1,kind:'reaction',targetMessageId:String(id),emoji:emoji||null}),clientMessageId
+    ));
+    save();
+   }
+   const encryptedContent=activePending.encryptedContent;
    await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{
     method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:'reaction'})
    });
