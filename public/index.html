@@ -847,12 +847,12 @@ async function remoteMessageFromRow(row){
    if(envelope?.version===1&&envelope.protocol==='vzon-olm-v1'&&Array.isArray(envelope.envelopes)){
     if(!e2eeClient)throw new Error('This device has no active E2EE session.');
     try{
-     decoded=await e2eeClient.openIncomingMessage(envelope);
+     decoded=await e2eeClient.openIncomingMessage(envelope,String(row.senderId));
     }catch(openError){
      if(String(openError.message||'').includes('Untrusted sender device')){
       const owner=String(row.senderId)===String(state.profile.id)?'your other devices':'this contact';
       await ensureE2EETrustForUser(String(row.senderId),owner,String(envelope.senderDeviceId||''));
-      decoded=await e2eeClient.openIncomingMessage(envelope);
+      decoded=await e2eeClient.openIncomingMessage(envelope,String(row.senderId));
      }else throw openError;
     }
     e2ee=true;
