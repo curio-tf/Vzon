@@ -1370,7 +1370,8 @@ async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
  if(blob.size>1048560)throw new Error('Media must be 1 MB or smaller before encryption.');
  await ensureE2EETrustForUser(c.id,c.name||'this contact');
  await ensureE2EETrustForUser(state.profile.id,'your other devices');
- const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()));
+ const fingerprintInput=new Blob([String(type||'file'),'\\0',String(fileName||'Attachment'),'\\0',String(mimeType||blob.type||'application/octet-stream'),'\\0',String(duration||''),'\\0',blob]);
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await fingerprintInput.arrayBuffer()));
  const fingerprint=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
  if(c.pendingMediaE2EE&&c.pendingMediaE2EE.fingerprint!==fingerprint){
   await e2eeClient.discardOutgoingMessage(c.pendingMediaE2EE.clientMessageId).catch(()=>{});
