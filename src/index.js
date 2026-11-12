@@ -409,10 +409,11 @@ export default {
            LIMIT 20`
         ).bind(userId).all();
 
+        const identityOnly = url.searchParams.get("identityOnly") === "1";
         const bundles = [];
         for (const device of (devices.results || [])) {
           if (device.deviceId === session.deviceId) continue;
-          const oneTimeKey = await env.DB.prepare(
+          const oneTimeKey = identityOnly ? null : await env.DB.prepare(
             `UPDATE e2ee_one_time_keys
              SET claimed_at = CURRENT_TIMESTAMP
              WHERE id = (
