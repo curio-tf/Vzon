@@ -144,6 +144,22 @@ try {
   const emptyClaim = await api(alice, "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId));
   if (emptyClaim.body.devices?.[0]?.oneTimeKey !== null) throw new Error("A claimed prekey was returned a second time.");
 
+  // Replaying the exact same 100-key publication at a full inventory must
+  // succeed idempotently rather than being mistaken for an over-cap upload.
+  const fullBundle = keyBundle(60, Array.from({ length: 100 }, (_, index) => "bob-full-" + index));
+  const fullPublish = await api(bob, "/api/e2ee/keys/publish", {
+    method: "POST", body: JSON.stringify(fullBundle)
+  });
+  if (!fullPublish.response.ok || fullPublish.body.stored !== 100) {
+    throw new Error("Could not fill the prekey inventory for the idempotency test: " + fullPublish.text);
+  }
+  const fullRetry = await api(bob, "/api/e2ee/keys/publish", {
+    method: "POST", body: JSON.stringify(fullBundle)
+  });
+  if (!fullRetry.response.ok || fullRetry.body.published !== 0 || fullRetry.body.stored !== 100) {
+    throw new Error("A duplicate prekey publication failed at full inventory: " + fullRetry.text);
+  }
+
   const changedIdentity = await api(bob, "/api/e2ee/keys/publish", {
     method: "POST",
     body: JSON.stringify({
@@ -181,7 +197,7 @@ try {
     throw new Error("Worker changed or exposed the opaque E2EE message payload.");
   }
 
-  console.log("PASS: real Worker + local D1 auth, E2EE key publication, identity-only lookup, concurrent one-time-key claims, identity replacement rejection, authenticated bundle access, and opaque ciphertext persistence.");
+  console.log("PASS: real Worker + local D1 auth, E2EE key publication, identity-only lookup, concurrent one-time-key claims, full-inventory idempotent prekey retries, identity replacement rejection, authenticated bundle access, and opaque ciphertext persistence.");
 } finally {
   worker.kill("SIGTERM");
   await delay(500);
