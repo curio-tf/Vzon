@@ -223,7 +223,7 @@ async function googleDriveAccessToken(env, userId) {
 }
 
 function safeDriveFileName(value) {
-  const name = String(value || "attachment").replace(/[\\/\r\n\u0000-\u001f]/g, "_").trim().slice(0, 160);
+  const name = String(value || "attachment").replace(/[\\/"\r\n\u0000-\u001f]/g, "_").trim().slice(0, 160);
   return name || "attachment";
 }
 
