@@ -27,7 +27,7 @@ try {
     const { IdbStore } = await import('/public/e2ee/idb-store.js');
     const store = await IdbStore.open('vzon-e2ee-browser-ci');
     const key = await store.pickleKeyHex();
-    const sealed = await store.seal({ marker: 'survives-reopen' });
+    await store.batch([{ store: 'meta', key: 'persist-check', value: await store.seal({ key, marker: 'persisted' }) }]);
     const a = await IdbStore.open('vzon-e2ee-browser-ci');
     const b = await IdbStore.open('vzon-e2ee-browser-ci');
     const results = await Promise.all([
@@ -37,35 +37,14 @@ try {
     const winner = await store.get('meta', 'atomic-race');
     const wrapKey = await store.get('meta', 'wrapKey');
     store.close(); a.close(); b.close();
-    return { key, sealed, results, winner, extractable: wrapKey.extractable, type: wrapKey.type, algorithm: wrapKey.algorithm.name };
+    return { key, results, winner, extractable: wrapKey.extractable, type: wrapKey.type, algorithm: wrapKey.algorithm.name };
   });
   if (first.results.filter(Boolean).length !== 1) throw new Error('putIfAbsent did not have exactly one winner');
   if (!['writer-a', 'writer-b'].includes(first.winner)) throw new Error('atomic race stored an unexpected value');
   if (first.extractable !== false || first.type !== 'secret' || first.algorithm !== 'AES-GCM') throw new Error('wrapping key is not a non-extractable AES-GCM secret key');
 
   await page.reload();
-  const reopened = await page.evaluate(async () => {
-    const { IdbStore } = await import('/public/e2ee/idb-store.js');
-    const store = await IdbStore.open('vzon-e2ee-browser-ci');
-    const key = await store.pickleKeyHex();
-    const sealed = await store.get('meta', 'persist-check');
-    const value = await store.unseal(sealed);
-    store.close();
-    return { key, value };
-  }).catch(async () => null);
-  // Save a sealed persistence probe before reload, then validate it after reload.
-  if (reopened !== null) throw new Error('persistence probe unexpectedly existed before it was written');
-
-  const probePage = await context.newPage();
-  await probePage.goto('http://127.0.0.1:4173/test/e2ee-browser/index.html');
-  await probePage.evaluate(async ({ key }) => {
-    const { IdbStore } = await import('/public/e2ee/idb-store.js');
-    const store = await IdbStore.open('vzon-e2ee-browser-ci');
-    await store.batch([{ store: 'meta', key: 'persist-check', value: await store.seal({ key, marker: 'persisted' }) }]);
-    store.close();
-  }, { key: first.key });
-  await probePage.reload();
-  const persisted = await probePage.evaluate(async () => {
+  const persisted = await page.evaluate(async () => {
     const { IdbStore } = await import('/public/e2ee/idb-store.js');
     const store = await IdbStore.open('vzon-e2ee-browser-ci');
     const key = await store.pickleKeyHex();
