@@ -43,19 +43,22 @@ Returns every published device (up to 20) for the target account, excluding the 
 
 The server can see account/device identifiers, public keys, key-claim timing, and traffic metadata. It must never receive plaintext or private Olm state.
 
-## Client prototype status
+## Client integration status
 
-- The Rust crypto core uses vodozemac Olm v1. Private account/session state stays in the WASM object; its export is encrypted locally with WebCrypto AES-GCM before IndexedDB persistence.
-- The browser adapter publishes keys, pins peer identity keys, requires explicit fingerprint trust, establishes sessions, encrypts/decrypts text payloads, and provides AES-GCM attachment encryption helpers.
-- CI runs native Rust tests, builds the browser WASM package, runs the generated WASM under Node, and runs a two-isolated-Chromium-context integration test against a mock relay/API. These are prototype tests, not an independent security audit.
+- The Rust crypto core uses vodozemac Olm v1. Private account/session state stays in the WASM object; exported state is encrypted locally with WebCrypto AES-GCM before IndexedDB persistence.
+- The browser adapter publishes keys, pins peer identity keys, requires fingerprint confirmation, establishes per-device sessions, fans messages out to the recipient's and sender's other registered devices, and stores a locally encrypted sender copy.
+- Direct one-to-one text, stickers, reactions, and attachments are wired through E2EE in the prototype chat client. Attachments use random AES-256-GCM file keys; the file key, IV, original filename, MIME type and size are carried inside an Olm-encrypted message. The server receives only encrypted file bytes and opaque upload metadata.
+- The chat client's legacy Base64 encoder has been removed. Legacy messages already stored in the database can still be decoded for history, but those old messages were not E2EE when originally sent.
+- The app exposes the local device fingerprint in Settings and blocks first-time sends until the user confirms the peer device fingerprint. Changed identity keys are blocked.
+- CI runs native Rust tests, builds the browser WASM package, tests the generated WASM under Node, and runs two isolated Chromium contexts against a mock relay/API. It covers device key publication, fingerprint trust and change detection, tamper rejection, two-way Olm exchange, attachment encryption, and session persistence after reload.
 
-## Remaining before V.ZON uses E2EE
+## Remaining before production use
 
-- The existing chat UI still sends Base64-encoded plaintext. The E2EE adapter is not yet wired into the composer, inbox/history decryption, or message receipts. Do not describe current V.ZON chats as E2EE.
-- The encrypted attachment helpers are not wired into current upload/render paths.
-- No multi-device message fan-out or group encryption yet.
-- No key-transparency service or out-of-band identity verification workflow; current adapter requires fingerprint trust but the app UI for comparing fingerprints is not implemented.
-- No explicit identity-change approval/recovery UI.
-- Browser storage behavior and persistence need real iPad Safari and Android Chrome testing.
+- The E2EE chat integration has not yet been tested against the real Cloudflare Worker and D1 database. The new migration has not been applied and the branch has not been deployed.
+- Group conversations are not yet supported by the E2EE adapter. The prototype's E2EE send path is for direct one-to-one chats.
+- Voice/video calls are not real calls in this prototype and have no E2EE media/signaling implementation.
+- No key-transparency service or independent key verification channel; first-use trust is based on manual fingerprint comparison.
+- No explicit key-rotation, account recovery, or secure cross-device transfer flow. Losing browser IndexedDB can make the E2EE identity unrecoverable; the server deliberately refuses silent identity replacement.
+- Browser storage and lifecycle behavior still need real iPad Safari and Android Chrome testing.
 - The browser app is server-delivered JavaScript. E2EE does not protect plaintext from malicious or compromised app code served by the origin.
-- No live Worker/D1 migration has been run. Do not deploy this branch.
+- No independent cryptographic/security audit has been performed. Do not market this prototype as audited or production-ready.
