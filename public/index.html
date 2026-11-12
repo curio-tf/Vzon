@@ -1452,10 +1452,10 @@ async function sendText(){
      result.message.conversationId!==result.conversationId){
    throw new Error('The server did not confirm that this exact encrypted message was saved.');
   }
-  await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
-  delete c.pendingE2EE;
   const message=await remoteMessageFromRow(result.message);
   if(!message)throw new Error('The server saved the message but returned an unreadable encrypted message.');
+  await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
+  delete c.pendingE2EE;
   if(replyId)message.replyTo=replyId;
   c.remoteConversationId=result.conversationId;c.remote=true;
   c.messages=c.messages.filter(m=>m.id!==pendingId&&m.clientMessageId!==clientMessageId);
