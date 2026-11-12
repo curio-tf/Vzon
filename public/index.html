@@ -822,7 +822,16 @@ $('createGroupBtn').onclick=showCreateGroup;$('addPersonBtn').onclick=showAddPer
 $('searchPeople').addEventListener('input',renderPeople);
 $('searchChats').addEventListener('input',()=>{renderChats();$('clearChatSearch').hidden=!$('searchChats').value});$('clearChatSearch').onclick=()=>{$('searchChats').value='';$('clearChatSearch').hidden=true;renderChats();$('searchChats').focus()};
 function renderCalls(){$('callHistory').innerHTML=state.calls.length?state.calls.map(c=>{let start=new Date(c.time),end=c.endedAt?new Date(c.endedAt):null,duration=c.duration!=null?Math.max(0,Math.floor(c.duration)):(end?Math.max(0,Math.floor((end-start)/1000)):null),dur=duration==null?'Not ended':`${Math.floor(duration/60)}m ${duration%60}s`;return `<div class="row call-history-row">${avatarMarkup(state.contacts.find(x=>x.id===c.contactId)||{name:c.name,photo:''})}<span class="rowmain"><strong>${esc(c.name)} · ${esc(c.kind||'voice')} call</strong><small>${c.direction==='Incoming'?'Incoming':'Outgoing'} · ${start.toLocaleDateString()} ${start.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</small><small>${end?'Ended '+end.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):(c.id===activeCallId?'In progress':'End time unavailable')} · ${dur}</small></span><div class="call-row-actions"><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="voice" aria-label="Audio call">${iconSvg('phone')}</button><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="video" aria-label="Video call">${iconSvg('video')}</button></div></div>`}).join(''):'<div class="empty"><div class="glyph">⌕</div><h2>No calls yet</h2><p>Your call history will appear here.</p></div>';$('callHistory').querySelectorAll('[data-call-again]').forEach(b=>b.onclick=()=>{let c=state.contacts.find(x=>x.id===b.dataset.callAgain);if(c){openChat(c.id);startCall(b.dataset.kind)}})}
-function renderSettings(){$('settingsProfile').innerHTML=`<button class="row" id="editMyProfile" style="padding:0;width:100%;text-align:left;background:transparent">${avatarMarkup(state.profile,'')}<span class="rowmain"><strong>${esc(state.profile.name)}</strong><small>@${esc(state.profile.handle)}</small><small>${esc(state.profile.id)}</small></span><span class="badge">Edit profile</span></button>`;$('editMyProfile').onclick=editProfile;$('prefPreviews').checked=state.settings.showPreviews;$('prefTimestamps').checked=state.settings.showTimestamps;$('prefTyping').checked=state.settings.showTyping!==false;$('prefMotion').checked=state.settings.reduceMotion;document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);[['prefPreviews','showPreviews'],['prefTimestamps','showTimestamps'],['prefTyping','showTyping'],['prefMotion','reduceMotion']].forEach(([id,key])=>$(id).onchange=e=>{state.settings[key]=e.target.checked;save();document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);if(key==='showTyping'&&!e.target.checked){setChatTypingHeader(false);for(const id of [...backgroundTypingSockets.keys()])closeBackgroundTypingSocket(id)}else if(key==='showTyping'&&e.target.checked){for(const contact of state.contacts)if(String(contact.id)!==String(current))connectBackgroundTyping(contact)}renderChats()});document.querySelectorAll('[data-palette]').forEach(b=>b.onclick=()=>{state.colorPalette=b.dataset.palette;save();theme()});document.querySelectorAll('[data-appearance]').forEach(b=>b.onclick=()=>{state.appearance=b.dataset.appearance;save();theme()});theme()}
+function renderSettings(){
+ const fingerprint=e2eeClient?.getLocalFingerprint?.()||'';
+ const formattedFingerprint=fingerprint?fingerprint.match(/.{1,4}/g).join(' '):'E2EE setup is not ready on this device.';
+ $('settingsProfile').innerHTML=`<button class="row" id="editMyProfile" style="padding:0;width:100%;text-align:left;background:transparent">${avatarMarkup(state.profile,'')}<span class="rowmain"><strong>${esc(state.profile.name)}</strong><small>@${esc(state.profile.handle)}</small><small>${esc(state.profile.id)}</small></span><span class="badge">Edit profile</span></button><div class="setting" style="margin-top:16px"><div><strong>End-to-end encryption fingerprint</strong><small>${esc(formattedFingerprint)}</small><small>Compare this fingerprint with your other device before trusting it on a new device.</small></div><button class="secondary" id="copyE2eeFingerprint" ${fingerprint?'':'disabled'}>Copy</button></div>`;
+ $('editMyProfile').onclick=editProfile;
+ $('copyE2eeFingerprint').onclick=async()=>{if(!fingerprint)return;try{await navigator.clipboard.writeText(fingerprint);toast('E2EE fingerprint copied.')}catch{window.prompt('Copy your E2EE fingerprint:',fingerprint)}};
+ $('prefPreviews').checked=state.settings.showPreviews;$('prefTimestamps').checked=state.settings.showTimestamps;$('prefTyping').checked=state.settings.showTyping!==false;$('prefMotion').checked=state.settings.reduceMotion;document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);
+ [['prefPreviews','showPreviews'],['prefTimestamps','showTimestamps'],['prefTyping','showTyping'],['prefMotion','reduceMotion']].forEach(([id,key])=>$(id).onchange=e=>{state.settings[key]=e.target.checked;save();document.documentElement.classList.toggle('reduce-motion',!!state.settings.reduceMotion);if(key==='showTyping'&&!e.target.checked){setChatTypingHeader(false);for(const id of [...backgroundTypingSockets.keys()])closeBackgroundTypingSocket(id)}else if(key==='showTyping'&&e.target.checked){for(const contact of state.contacts)if(String(contact.id)!==String(current))connectBackgroundTyping(contact)}renderChats()});
+ document.querySelectorAll('[data-palette]').forEach(b=>b.onclick=()=>{state.colorPalette=b.dataset.palette;save();theme()});document.querySelectorAll('[data-appearance]').forEach(b=>b.onclick=()=>{state.appearance=b.dataset.appearance;save();theme()});theme()
+}
 function renderAll(){renderChats();renderPeople();renderCalls();if(tab==='settings')renderSettings()}
 const REMOTE_MESSAGE_PREFIX='vzon-plain-v1:';
 function isRemoteUserContact(c){return !!c&&!c.isGroup&&/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(c.id||''))}
@@ -1463,8 +1472,18 @@ async function saveAccountKeys(identityPrivate,devicePrivate){
   });
 }
 
-      let authToken=null;
+      let authToken=null,e2eeClient=null;
 
+async function initializeE2EE(){
+ if(!authToken||!state.account?.deviceId||!state.profile?.id)throw new Error('E2EE requires an authenticated account and device.');
+ const {createVzonE2EE}=await import('/e2ee-client.js');
+ e2eeClient=await createVzonE2EE({
+  authToken,
+  userId:String(state.profile.id),
+  deviceId:String(state.account.deviceId)
+ });
+ await e2eeClient.ensurePublished();
+}
 async function authenticateDevice(){
   if(!state.account?.deviceId) throw new Error('Device ID is missing.');
 
@@ -1522,6 +1541,7 @@ state.profile.id=String(meData.user.id);
 state.profile.handle=String(meData.user.username||state.profile.handle);
 state.profile.name=String(meData.user.displayName||state.profile.name);
 save();
+await initializeE2EE();
 
 console.log('V.ZON session verified:',meData);
   return result;
