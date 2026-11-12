@@ -415,8 +415,10 @@ export default {
         if (!session) return json({ error: "Authentication required." }, 401);
 
         const userId = (url.searchParams.get("userId") || "").trim();
-        if (!/^[a-f0-9-]{36}$/i.test(userId)) {
-          return json({ error: "A valid target user ID is required." }, 400);
+        const requestedDeviceId = (url.searchParams.get("deviceId") || "").trim();
+        if (!/^[a-f0-9-]{36}$/i.test(userId) ||
+            (requestedDeviceId && !/^[a-f0-9-]{36}$/i.test(requestedDeviceId))) {
+          return json({ error: "A valid target user and optional device ID are required." }, 400);
         }
 
         const devices = await env.DB.prepare(
@@ -427,9 +429,10 @@ export default {
            FROM e2ee_device_keys k
            JOIN devices d ON d.id = k.device_id AND d.user_id = k.user_id
            WHERE k.user_id = ?
+             AND (? = '' OR k.device_id = ?)
            ORDER BY k.published_at ASC, k.device_id ASC
            LIMIT 20`
-        ).bind(userId).all();
+        ).bind(userId, requestedDeviceId, requestedDeviceId).all();
 
         const identityOnly = url.searchParams.get("identityOnly") === "1";
         const bundles = [];
