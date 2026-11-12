@@ -10,9 +10,11 @@ const userA = "11111111-1111-4111-8111-111111111111";
 const userB = "22222222-2222-4222-8222-222222222222";
 const deviceA = "33333333-3333-4333-8333-333333333333";
 const deviceB = "44444444-4444-4444-8444-444444444444";
+const deviceC = "55555555-5555-4555-8555-555555555555";
 const tokens = {
   "test-token-alice": { userId: userA, deviceId: deviceA },
-  "test-token-bob": { userId: userB, deviceId: deviceB }
+  "test-token-bob": { userId: userB, deviceId: deviceB },
+  "test-token-charlie": { userId: userB, deviceId: deviceC }
 };
 const devices = new Map();
 const media = new Map();
@@ -255,7 +257,20 @@ try {
   }, userB);
   if (!changedIdentity.includes("KEY_CHANGED")) throw new Error("Changed peer identity was not detected.");
 
-  console.log("PASS: two isolated browser devices, untrusted-key blocking, signed prekeys, ciphertext tamper rejection and recovery, two-way Olm messaging, AES-GCM attachment encryption, encrypted session persistence, and identity-change detection.");
+  const aliceFingerprintBeforeSwitch = await evaluate(pageA, () => e2ee.getLocalFingerprint());
+  const charlieFingerprint = await evaluate(pageA, async config => {
+    const { createVzonE2EE } = await import("/e2ee-client.js");
+    const otherAccountDevice = await createVzonE2EE(config);
+    await otherAccountDevice.ensurePublished();
+    return otherAccountDevice.getLocalFingerprint();
+  }, { authToken: "test-token-charlie", deviceId: deviceC, userId: userB });
+  const aliceFingerprintAfterSwitch = await evaluate(pageA, () => e2ee.getLocalFingerprint());
+  if (aliceFingerprintBeforeSwitch !== aliceFingerprintAfterSwitch ||
+      aliceFingerprintBeforeSwitch === charlieFingerprint) {
+    throw new Error("Two accounts/devices in one browser context shared E2EE identity storage.");
+  }
+
+  console.log("PASS: two isolated browser devices, untrusted-key blocking, signed prekeys, ciphertext tamper rejection and recovery, two-way Olm messaging, AES-GCM attachment encryption, encrypted session persistence, identity-change detection, and per-account/device local-storage isolation.");
 } finally {
   await contextA.close();
   await contextB.close();
