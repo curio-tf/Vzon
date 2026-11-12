@@ -30,9 +30,9 @@ async function openStateDb() {
   return requestResult(request);
 }
 
-async function getOrCreateStorageKey(db) {
+async function getOrCreateStorageKey(db, storageKeyId = DEVICE_KEY) {
   const readTx = db.transaction(STORE, "readonly");
-  const existing = await requestResult(readTx.objectStore(STORE).get(DEVICE_KEY));
+  const existing = await requestResult(readTx.objectStore(STORE).get(storageKeyId));
   await transactionDone(readTx);
   if (existing) return existing;
 
@@ -44,22 +44,22 @@ async function getOrCreateStorageKey(db) {
   const writeTx = db.transaction(STORE, "readwrite");
   const writeDone = transactionDone(writeTx);
   try {
-    await requestResult(writeTx.objectStore(STORE).add(key, DEVICE_KEY));
+    await requestResult(writeTx.objectStore(STORE).add(key, storageKeyId));
     await writeDone;
     return key;
   } catch (error) {
     await writeDone.catch(() => {});
     const retryTx = db.transaction(STORE, "readonly");
-    const winner = await requestResult(retryTx.objectStore(STORE).get(DEVICE_KEY));
+    const winner = await requestResult(retryTx.objectStore(STORE).get(storageKeyId));
     await transactionDone(retryTx);
     if (winner) return winner;
     throw error;
   }
 }
 
-async function loadEncryptedState(db, key) {
+async function loadEncryptedState(db, key, stateKeyId = STATE_KEY) {
   const tx = db.transaction(STORE, "readonly");
-  const record = await requestResult(tx.objectStore(STORE).get(STATE_KEY));
+  const record = await requestResult(tx.objectStore(STORE).get(stateKeyId));
   await transactionDone(tx);
   if (!record) return null;
   const plaintext = await crypto.subtle.decrypt(
@@ -70,12 +70,12 @@ async function loadEncryptedState(db, key) {
   return JSON.parse(new TextDecoder().decode(plaintext));
 }
 
-async function saveEncryptedState(db, key, value) {
+async function saveEncryptedState(db, key, value, stateKeyId = STATE_KEY) {
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
   const tx = db.transaction(STORE, "readwrite");
-  tx.objectStore(STORE).put({ iv, ciphertext }, STATE_KEY);
+  tx.objectStore(STORE).put({ iv, ciphertext }, stateKeyId);
   await transactionDone(tx);
 }
 
@@ -91,9 +91,15 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
   const module = await import(wasmUrl);
   await module.default();
   const db = await openStateDb();
-  const storageKey = await getOrCreateStorageKey(db);
+  // Each V.ZON account/device gets an isolated local key and protocol-state record.
+  // This prevents signing into another account in the same browser from loading
+  // or overwriting the previous account's Olm identity and sessions.
+  const storageScope = String(userId) + ":" + String(deviceId);
+  const storageKeyId = DEVICE_KEY + ":" + storageScope;
+  const stateKeyId = STATE_KEY + ":" + storageScope;
+  const storageKey = await getOrCreateStorageKey(db, storageKeyId);
 
-  let persisted = await loadEncryptedState(db, storageKey);
+  let persisted = await loadEncryptedState(db, storageKey, stateKeyId);
   let crypto = persisted?.cryptoState
     ? module.VzonCrypto.import_state(persisted.cryptoState)
     : new module.VzonCrypto();
@@ -114,7 +120,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       identityPins,
       pendingOutbox,
       keysPublished
-    });
+    }, stateKeyId);
   }
 
   async function api(path, options = {}) {
