@@ -215,13 +215,13 @@ try {
   if (tamperResult === "unexpectedly-decrypted") throw new Error("Tampered Olm ciphertext was accepted.");
   const firstText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope, userA), firstEnvelope);
   if (firstText !== "Alice to Bob") throw new Error("Valid message failed after tamper attempt.");
-  const firstTextOnAliceSecondDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
+  const firstTextOnAliceSecondDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope, userA), firstEnvelope);
   if (firstTextOnAliceSecondDevice !== "Alice to Bob") throw new Error("Sender's linked device did not receive the encrypted self-sync copy.");
 
   const replyEnvelope = await evaluate(pageB, async userId => e2ee.prepareOutgoingMessage(userId, "Bob to Alice"), userA);
   const replyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope, userB), replyEnvelope);
   if (replyText !== "Bob to Alice") throw new Error("Bob-to-Alice decryption failed.");
-  const replyTextOnAliceSecond = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope), replyEnvelope);
+  const replyTextOnAliceSecond = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope, userB), replyEnvelope);
   if (replyTextOnAliceSecond !== "Bob to Alice") throw new Error("Reply did not fan out to the sender's linked device.");
 
   const prepared = await evaluate(pageA, async () => {
@@ -274,7 +274,7 @@ try {
   }
   const retryText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope, userA), retryEnvelopeAfterReload);
   if (retryText !== "Retry must reuse identical ciphertext") throw new Error("Persisted outbox envelope failed to decrypt.");
-  const retryTextOnLinkedDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope), retryEnvelopeAfterReload);
+  const retryTextOnLinkedDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope, userA), retryEnvelopeAfterReload);
   if (retryTextOnLinkedDevice !== "Retry must reuse identical ciphertext") throw new Error("Retry envelope did not reach the sender's linked device.");
   await evaluate(pageA, async id => e2ee.acknowledgeOutgoingMessage(id), retryClientMessageId);
 
