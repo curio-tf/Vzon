@@ -1345,10 +1345,10 @@ async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
  const encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify(descriptor)));
  const clientMessageId=rand();let sent;
  try{
-  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:type==='voice'?'audio':type})});
+  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:'file'})});
  }catch(error){
   if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);
-  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:type==='voice'?'audio':type})});
+  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:'file'})});
  }
  const message=await remoteMessageFromRow(sent.message);
  if(!message)throw new Error('The server saved the encrypted attachment but could not confirm its message.');
