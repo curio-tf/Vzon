@@ -85,8 +85,8 @@ async function sha256Fingerprint(ed25519, curve25519) {
   return Array.from(digest, b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
-export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-wasm/vzon_crypto_wasm.js" }) {
-  if (!authToken || !deviceId) throw new Error("An authenticated session and device ID are required.");
+export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/crypto-wasm/vzon_crypto_wasm.js" }) {
+  if (!authToken || !deviceId || !userId) throw new Error("An authenticated session, user ID and device ID are required.");
 
   const module = await import(wasmUrl);
   await module.default();
@@ -151,9 +151,13 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     return { published: bundle.one_time_keys.length };
   }
 
-  async function getDeviceBundles(userId, { identityOnly = false } = {}) {
-    if (!/^[a-f0-9-]{36}$/i.test(String(userId))) throw new Error("Invalid V.ZON user ID.");
-    const result = await api("/api/e2ee/bundle?userId=" + encodeURIComponent(userId) + (identityOnly ? "&identityOnly=1" : ""));
+  async function getDeviceBundles(targetUserId, { identityOnly = false, deviceId: targetDeviceId = "" } = {}) {
+    if (!/^[a-f0-9-]{36}$/i.test(String(targetUserId))) throw new Error("Invalid V.ZON user ID.");
+    if (targetDeviceId && !/^[a-f0-9-]{36}$/i.test(String(targetDeviceId))) throw new Error("Invalid V.ZON device ID.");
+    const query = "?userId=" + encodeURIComponent(targetUserId) +
+      (identityOnly ? "&identityOnly=1" : "") +
+      (targetDeviceId ? "&deviceId=" + encodeURIComponent(targetDeviceId) : "");
+    const result = await api("/api/e2ee/bundle" + query);
     return Promise.all((result.devices || []).map(async device => {
       const fingerprint = await sha256Fingerprint(
         device.ed25519IdentityKey,
@@ -175,7 +179,7 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
         };
         await persist();
       }
-      return { ...device, fingerprint, trusted: !!identityPins[device.deviceId].trusted };
+      return { ...device, userId: String(targetUserId), fingerprint, trusted: !!identityPins[device.deviceId].trusted };
     }));
   }
 
@@ -203,6 +207,76 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     sessionsByDevice[device.deviceId] = sessionId;
     await persist();
     return sessionId;
+  }
+
+  function hasSession(recipientDeviceId) {
+    return !!sessionsByDevice[recipientDeviceId];
+  }
+
+  async function encryptLocal(plaintext) {
+    const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+    const bytes = new TextEncoder().encode(String(plaintext));
+    const ciphertext = await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv }, storageKey, bytes);
+    return { version: 1, algorithm: "AES-256-GCM-LOCAL", iv: bytesToBase64(iv), ciphertext: bytesToBase64(new Uint8Array(ciphertext)) };
+  }
+
+  async function decryptLocal(record) {
+    if (!record || record.version !== 1 || record.algorithm !== "AES-256-GCM-LOCAL" ||
+        typeof record.iv !== "string" || typeof record.ciphertext !== "string") {
+      throw new Error("Invalid local encrypted message copy.");
+    }
+    const clear = await globalThis.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: base64ToBytes(record.iv) },
+      storageKey,
+      base64ToBytes(record.ciphertext)
+    );
+    return new TextDecoder().decode(clear);
+  }
+
+  async function prepareOutgoingMessage(peerUserId, plaintext) {
+    const peerDevices = await getDeviceBundles(peerUserId, { identityOnly: true });
+    if (!peerDevices.length) throw new Error("The recipient has no registered E2EE device yet.");
+    const ownDevices = await getDeviceBundles(userId, { identityOnly: true });
+    const allDevices = [...peerDevices, ...ownDevices];
+    const uniqueDevices = [...new Map(allDevices.map(device => [device.deviceId, device])).values()];
+    const envelopes = [];
+
+    for (const device of uniqueDevices) {
+      if (!device.trusted) {
+        const error = new Error("UNTRUSTED_DEVICE: Verify this device fingerprint before sending: " + device.fingerprint);
+        error.code = "UNTRUSTED_DEVICE";
+        error.device = device;
+        throw error;
+      }
+      if (!hasSession(device.deviceId)) {
+        const [bundle] = await getDeviceBundles(device.userId, { deviceId: device.deviceId });
+        if (!bundle?.oneTimeKey) throw new Error("No unused signed prekey is available for device " + device.deviceId + ".");
+        await createSession(bundle);
+      }
+      envelopes.push(await encryptForDevice(device.deviceId, plaintext));
+    }
+
+    const localCopy = await encryptLocal(plaintext);
+    return {
+      version: 1,
+      protocol: "vzon-olm-v1",
+      senderDeviceId: deviceId,
+      envelopes,
+      localCopy
+    };
+  }
+
+  async function openIncomingMessage(payload) {
+    if (!payload || payload.version !== 1 || payload.protocol !== "vzon-olm-v1" ||
+        typeof payload.senderDeviceId !== "string" || !Array.isArray(payload.envelopes)) {
+      throw new Error("Invalid E2EE message envelope.");
+    }
+    if (payload.senderDeviceId === deviceId && payload.localCopy) {
+      return decryptLocal(payload.localCopy);
+    }
+    const envelope = payload.envelopes.find(item => item?.recipientDeviceId === deviceId);
+    if (!envelope) throw new Error("This encrypted message has no envelope for the current device.");
+    return decryptEnvelope(envelope);
   }
 
   async function encryptForDevice(recipientDeviceId, plaintext) {
@@ -340,6 +414,11 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     getDeviceBundles,
     trustDevice,
     createSession,
+    hasSession,
+    prepareOutgoingMessage,
+    openIncomingMessage,
+    encryptLocal,
+    decryptLocal,
     encryptForDevice,
     decryptEnvelope,
     prepareAttachment,
