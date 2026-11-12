@@ -247,17 +247,32 @@ try {
     if (!response.ok) throw new Error("Mock media upload failed.");
     return response.json();
   }, { upload: prepared.upload, token: "test-token-alice" });
-  const attachmentEnvelope = await evaluate(pageA, async ({ deviceId, mediaId, prepared }) =>
-    e2ee.createAttachmentEnvelope(deviceId, mediaId, prepared), {
-      deviceId: deviceB, mediaId: upload.mediaId, prepared
+  const attachmentDescriptor = {
+    ...prepared.descriptor,
+    mediaId: upload.mediaId,
+    type: "file",
+    duration: ""
+  };
+  const attachmentEnvelope = await evaluate(pageA, async ({ userId, descriptor }) =>
+    e2ee.prepareOutgoingMessage(userId, JSON.stringify(descriptor), "browser-attachment-0001"), {
+      userId: userB, descriptor: attachmentDescriptor
     });
   const attachment = await evaluate(pageB, async envelope => {
-    const result = await e2ee.openAttachmentEnvelope(envelope, userA);
+    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope));
+    const result = await e2ee.openAttachmentDescriptor(descriptor);
     return { text: await result.blob.text(), fileName: result.fileName, mimeType: result.mimeType };
   }, attachmentEnvelope);
   if (attachment.text !== "secret attachment payload" ||
       attachment.fileName !== "private-note.txt" || attachment.mimeType !== "text/plain") {
     throw new Error("Encrypted attachment round-trip failed.");
+  }
+  const attachmentOnLinkedDevice = await evaluate(pageA2, async envelope => {
+    const descriptor = JSON.parse(await e2ee.openIncomingMessage(envelope));
+    const result = await e2ee.openAttachmentDescriptor(descriptor);
+    return await result.blob.text();
+  }, attachmentEnvelope);
+  if (attachmentOnLinkedDevice !== "secret attachment payload") {
+    throw new Error("Encrypted attachment did not fan out to the sender's linked device.");
   }
 
   const retryClientMessageId = "browser-retry-0001";
