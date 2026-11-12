@@ -43,13 +43,10 @@ jobs:
         working-directory: crypto-wasm
         run: test -s ../public/crypto-wasm/vzon_crypto_wasm.js && test -s ../public/crypto-wasm/vzon_crypto_wasm_bg.wasm
 
-      - name: Commit generated browser WASM assets to prototype branch
-        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/crypto-wasm
-          if ! git diff --cached --quiet; then
-            git commit -m "Build browser E2EE WASM assets"
-            git push origin HEAD:${{ github.event.pull_request.head.ref || github.ref_name }}
-          fi
+      - name: Upload browser WASM package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vzon-e2ee-wasm
+          path: public/crypto-wasm/
+          if-no-files-found: error
+          retention-days: 14
