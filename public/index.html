@@ -864,6 +864,7 @@ async function remoteMessageFromRow(row){
    const payload=JSON.parse(decoded);
    if(payload?.version===1&&payload.kind==='sticker')return {...base,type:'sticker',text:String(payload.emoji||''),stickerUrl:''};
    if(payload?.version===1&&payload.kind==='reaction')return {...base,type:'reaction',targetMessageId:String(payload.targetMessageId||''),emoji:payload.emoji?String(payload.emoji):null};
+   if(payload?.version===1&&payload.kind==='attachment'&&typeof payload.mediaId==='string')return {...base,type:payload.type==='voice'?'voice':payload.type==='image'?'image':'file',mediaId:payload.mediaId,name:String(payload.fileName||'Attachment'),mime:String(payload.mimeType||'application/octet-stream'),size:Number(payload.byteSize)||0,duration:String(payload.duration||''),url:'',e2ee:true,encryptedAttachment:payload};
   }catch{}
  }
  if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}
@@ -1306,7 +1307,36 @@ function editProfile(){
 }
 function fileData(file){return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)})}
 function optimizePhoto(file,maxSide=2048,quality=.92){return new Promise((resolve,reject)=>{let reader=new FileReader();reader.onerror=reject;reader.onload=()=>{let img=new Image();img.onerror=reject;img.onload=()=>{let scale=Math.min(1,maxSide/Math.max(img.width,img.height)),w=Math.max(1,Math.round(img.width*scale)),h=Math.max(1,Math.round(img.height*scale)),canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;let ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,w,h);resolve(canvas.toDataURL('image/jpeg',quality))};img.src=reader.result};reader.readAsDataURL(file)})}
-async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');if(blob.size>1048576)throw new Error('Media must be 1 MB or smaller.');mimeType=String(mimeType||blob.type||'application/octet-stream').split(';')[0].trim().toLowerCase();const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});const dataBase64=dataUrl.split(',')[1]||'';let conversationId=await ensureRemoteConversation(c),uploaded;try{uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};const clientMessageId=rand();let sent;try{sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}const message=await remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');message.url=URL.createObjectURL(blob);message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;writeCachedMedia(message.mediaId,blob,mimeType,fileName).catch(error=>console.warn('Local media cache unavailable:',error));c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderMessages();renderChats();toast('Media sent.');}
+async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
+ if(!isRemoteUserContact(c))throw new Error('Media delivery is only available in V.ZON account chats.');
+ if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
+ if(blob.size>1048560)throw new Error('Media must be 1 MB or smaller before encryption.');
+ await ensureE2EETrustForUser(c.id,c.name||'this contact');
+ await ensureE2EETrustForUser(state.profile.id,'your other devices');
+ const namedFile=new File([blob],String(fileName||'Attachment'),{type:String(mimeType||blob.type||'application/octet-stream')});
+ const prepared=await e2eeClient.prepareAttachment(namedFile);
+ let conversationId=await ensureRemoteConversation(c),uploaded;
+ try{
+  uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify(prepared.upload)});
+ }catch(error){
+  if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);
+  uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify(prepared.upload)});
+ }
+ const descriptor={...prepared.descriptor,mediaId:String(uploaded.mediaId),type:String(type||'file'),duration:String(duration||'')};
+ const encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify(descriptor)));
+ const clientMessageId=rand();let sent;
+ try{
+  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:type==='voice'?'audio':type})});
+ }catch(error){
+  if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);
+  sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent,contentType:type==='voice'?'audio':type})});
+ }
+ const message=await remoteMessageFromRow(sent.message);
+ if(!message)throw new Error('The server saved the encrypted attachment but could not confirm its message.');
+ c.remoteConversationId=conversationId;c.remote=true;
+ c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));
+ save();renderMessages();renderChats();toast('End-to-end encrypted media sent.');
+}
 async function resolveRemoteUserContact(c){
  if(!c||c.isGroup)return false;
  if(isRemoteUserContact(c))return true;
