@@ -173,8 +173,11 @@ try {
   const aliceSecondIdentityOnBob = await evaluate(pageB, async userId => {
     return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA2);
   }, userA);
+  const bobIdentityOnAliceSecond = await evaluate(pageA2, async userId => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
+  }, userB);
   if (!bobIdentity || !aliceIdentity || !aliceSecondDeviceIdentity ||
-      !alicePrimaryIdentityOnSecond || !aliceSecondIdentityOnBob) {
+      !alicePrimaryIdentityOnSecond || !aliceSecondIdentityOnBob || !bobIdentityOnAliceSecond) {
     throw new Error("Peer or linked-device identity was not published.");
   }
 
@@ -187,6 +190,7 @@ try {
   await evaluate(pageA, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), bobIdentity);
   await evaluate(pageA, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceSecondDeviceIdentity);
   await evaluate(pageA2, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), alicePrimaryIdentityOnSecond);
+  await evaluate(pageA2, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), bobIdentityOnAliceSecond);
   await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceIdentity);
   await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceSecondIdentityOnBob);
 
