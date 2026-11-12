@@ -311,6 +311,13 @@ try {
     throw new Error("Recipient browser could not decrypt text retrieved from real Worker history.");
   }
 
+  const senderSessionAfterText = await pageAlice.evaluate(deviceId => realE2EE.hasSession(deviceId), carol.deviceId);
+  const recipientSessionAfterText = await pageBob.evaluate(deviceId => realE2EE.hasSession(deviceId), realAlice.deviceId);
+  if (!senderSessionAfterText || !recipientSessionAfterText) {
+    throw new Error("Olm session did not persist after the first real Worker message: sender=" +
+      senderSessionAfterText + ", recipient=" + recipientSessionAfterText);
+  }
+
   const preparedRealMedia = await pageAlice.evaluate(async () =>
     realE2EE.prepareAttachment(new File(["real Worker encrypted media"], "private-file.txt", { type: "text/plain" })));
   const uploadedRealMedia = await pageAlice.evaluate(async data => {
