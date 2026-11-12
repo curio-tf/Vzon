@@ -187,7 +187,15 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
         };
         await persist();
       }
-      return { ...device, userId: String(targetUserId), fingerprint, trusted: !!identityPins[device.deviceId].trusted };
+      const pin = identityPins[device.deviceId];
+      if (pin.userId && pin.userId !== String(targetUserId)) {
+        throw new Error("KEY_ACCOUNT_MISMATCH: This device identity is already bound to a different V.ZON account.");
+      }
+      if (!pin.userId) {
+        pin.userId = String(targetUserId);
+        await persist();
+      }
+      return { ...device, userId: String(targetUserId), fingerprint, trusted: !!pin.trusted };
     }));
   }
 
@@ -301,17 +309,21 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     await persist();
   }
 
-  async function openIncomingMessage(payload) {
+  async function openIncomingMessage(payload, expectedSenderUserId) {
     if (!payload || payload.version !== 1 || payload.protocol !== "vzon-olm-v1" ||
-        typeof payload.senderDeviceId !== "string" || !Array.isArray(payload.envelopes)) {
-      throw new Error("Invalid E2EE message envelope.");
+        typeof payload.senderDeviceId !== "string" || !Array.isArray(payload.envelopes) ||
+        !expectedSenderUserId) {
+      throw new Error("Invalid E2EE message envelope or missing authenticated sender account.");
     }
     if (payload.senderDeviceId === deviceId && payload.localCopy) {
+      if (String(expectedSenderUserId) !== String(userId)) {
+        throw new Error("E2EE sender account does not match this device's local message copy.");
+      }
       return decryptLocal(payload.localCopy);
     }
     const envelope = payload.envelopes.find(item => item?.recipientDeviceId === deviceId);
     if (!envelope) throw new Error("This encrypted message has no envelope for the current device.");
-    return decryptEnvelope(envelope);
+    return decryptEnvelope(envelope, expectedSenderUserId);
   }
 
   async function encryptForDevice(recipientDeviceId, plaintext, persistAfter = true) {
@@ -381,34 +393,6 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     return encryptForDevice(recipientDeviceId, JSON.stringify(descriptor));
   }
 
-  async function openAttachmentDescriptor(descriptor, suppliedCiphertext = null) {
-    if (descriptor?.version !== 1 || descriptor.kind !== "attachment" ||
-        descriptor.algorithm !== "AES-256-GCM" ||
-        typeof descriptor.mediaId !== "string" ||
-        typeof descriptor.key !== "string" || typeof descriptor.iv !== "string" ||
-        typeof descriptor.fileName !== "string" || typeof descriptor.mimeType !== "string") {
-      throw new Error("Unsupported or incomplete encrypted attachment descriptor.");
-    }
-    let ciphertext = suppliedCiphertext;
-    if (ciphertext === null) {
-      const response = await fetch("/api/media/" + encodeURIComponent(descriptor.mediaId), {
-        cache: "no-store",
-        headers: { Authorization: "Bearer " + authToken }
-      });
-      if (!response.ok) throw new Error("Encrypted attachment download failed (" + response.status + ").");
-      ciphertext = await response.arrayBuffer();
-    }
-    const key = await globalThis.crypto.subtle.importKey("raw", base64ToBytes(descriptor.key), "AES-GCM", false, ["decrypt"]);
-    const plain = await globalThis.crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: base64ToBytes(descriptor.iv) },
-      key,
-      ciphertext
-    );
-    if (plain.byteLength !== Number(descriptor.byteSize)) throw new Error("Decrypted attachment size does not match its authenticated descriptor.");
-    return { blob: new Blob([plain], { type: descriptor.mimeType }), fileName: descriptor.fileName,
-      mimeType: descriptor.mimeType, byteSize: plain.byteLength };
-  }
-
   async function openAttachmentDescriptor(descriptor) {
     if (descriptor?.version !== 1 || descriptor.kind !== "attachment" ||
         descriptor.algorithm !== "AES-256-GCM" ||
@@ -452,13 +436,17 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     return openAttachmentDescriptor(descriptor);
   }
 
-  async function decryptEnvelope(envelope) {
+  async function decryptEnvelope(envelope, expectedSenderUserId) {
     if (!envelope || envelope.version !== 1 || envelope.protocol !== "vzon-olm-v1" ||
-        envelope.recipientDeviceId !== deviceId || typeof envelope.senderDeviceId !== "string") {
+        envelope.recipientDeviceId !== deviceId || typeof envelope.senderDeviceId !== "string" ||
+        !expectedSenderUserId) {
       throw new Error("Invalid or misrouted E2EE envelope.");
     }
     const pin = identityPins[envelope.senderDeviceId];
     if (!pin || !pin.trusted) throw new Error("Untrusted sender device. Verify its identity before decrypting.");
+    if (pin.userId !== String(expectedSenderUserId)) {
+      throw new Error("E2EE sender device does not belong to the account identified as the sender.");
+    }
     const opened = JSON.parse(crypto.decrypt(
       envelope.sessionId || "",
       pin.curve25519IdentityKey,
@@ -496,7 +484,6 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     prepareAttachment,
     createAttachmentEnvelope,
     openAttachmentEnvelope,
-    openAttachmentDescriptor,
     openAttachmentDescriptor,
     async replenishKeys(count = 50) { return publishKeys(count); },
     async close() { db.close(); }
