@@ -142,6 +142,60 @@ async function notifyConversationMessage(env, conversationId, senderId, messageI
   }
 }
 
+
+// Google Drive test integration. Disabled unless explicitly enabled by a Worker secret/var.
+// OAuth tokens are encrypted at rest with AES-GCM; never return them to the browser.
+function googleDriveEnabled(env) {
+  return env.GOOGLE_DRIVE_TEST_ENABLED === "true";
+}
+
+function googleDriveConfig(env) {
+  const clientId = String(env.GOOGLE_DRIVE_CLIENT_ID || "");
+  const clientSecret = String(env.GOOGLE_DRIVE_CLIENT_SECRET || "");
+  const redirectUri = String(env.GOOGLE_DRIVE_REDIRECT_URI || "");
+  const encodedKey = String(env.GOOGLE_TOKEN_ENCRYPTION_KEY || "");
+  if (!clientId || !clientSecret || !redirectUri || !encodedKey) {
+    throw new Error("Google Drive integration is not configured.");
+  }
+  const keyBytes = decodeBase64Url(encodedKey);
+  if (keyBytes.length !== 32) throw new Error("Google token encryption key must decode to 32 bytes.");
+  return { clientId, clientSecret, redirectUri, keyBytes };
+}
+
+async function encryptGoogleTokenPayload(value, keyBytes) {
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new TextEncoder().encode(JSON.stringify(value));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
+  return base64Url(iv) + "." + base64Url(new Uint8Array(ciphertext));
+}
+
+async function decryptGoogleTokenPayload(value, keyBytes) {
+  const [ivPart, ciphertextPart] = String(value || "").split(".");
+  if (!ivPart || !ciphertextPart) throw new Error("Stored Google token is invalid.");
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: decodeBase64Url(ivPart) },
+    key,
+    decodeBase64Url(ciphertextPart)
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+async function googleTokenRequest(params) {
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    console.error("Google OAuth token exchange failed:", response.status, data.error || "unknown error");
+    throw new Error("Google authorization could not be completed.");
+  }
+  return data;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -694,6 +748,140 @@ export default {
         return json({ success: true });
       } catch (error) {
         return json({ error: "Logout failed." }, 500);
+      }
+    }
+
+    // Google Drive account linking is test-only and disabled by default.
+    if (url.pathname === "/api/integrations/google-drive/status" && request.method === "GET") {
+      try {
+        if (!googleDriveEnabled(env)) return json({ enabled: false, connected: false, mode: "disabled" });
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const connection = await env.DB.prepare(
+          "SELECT google_email AS googleEmail, connected_at AS connectedAt FROM google_drive_connections WHERE user_id = ? LIMIT 1"
+        ).bind(session.userId).first();
+        return json({ enabled: true, connected: !!connection, connection: connection || null, mode: "test" });
+      } catch (error) {
+        console.error("Google Drive status failed:", error);
+        return json({ error: "Could not check Google Drive connection." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/integrations/google-drive/connect" && request.method === "POST") {
+      try {
+        if (!googleDriveEnabled(env)) return json({ error: "Google Drive test integration is disabled." }, 503);
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const config = googleDriveConfig(env);
+        const state = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+        const stateHash = await sha256(state);
+        const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+        const challengeBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+        const challenge = base64Url(new Uint8Array(challengeBytes));
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+        await env.DB.prepare(
+          "INSERT INTO google_drive_oauth_states (id, user_id, state_hash, code_verifier, expires_at) VALUES (?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), session.userId, stateHash, verifier, expiresAt).run();
+        const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+        authUrl.search = new URLSearchParams({
+          client_id: config.clientId,
+          redirect_uri: config.redirectUri,
+          response_type: "code",
+          scope: "https://www.googleapis.com/auth/drive.file",
+          access_type: "offline",
+          prompt: "consent",
+          state,
+          code_challenge: challenge,
+          code_challenge_method: "S256"
+        }).toString();
+        return json({ authorizationUrl: authUrl.toString(), expiresAt });
+      } catch (error) {
+        console.error("Google Drive connect initiation failed:", error);
+        return json({ error: error.message || "Could not start Google authorization." }, 500);
+      }
+    }
+
+    if (url.pathname === "/api/integrations/google-drive/callback" && request.method === "GET") {
+      try {
+        if (!googleDriveEnabled(env)) return new Response("Google Drive integration is disabled.", { status: 503 });
+        const oauthError = url.searchParams.get("error");
+        if (oauthError) return new Response("Google Drive authorization was not completed. You can close this tab.", { status: 400 });
+        const code = url.searchParams.get("code") || "";
+        const state = url.searchParams.get("state") || "";
+        if (!code || code.length > 4096 || !state || state.length > 200) {
+          return new Response("Invalid Google authorization response.", { status: 400 });
+        }
+        const stateHash = await sha256(state);
+        const oauthState = await env.DB.prepare(
+          "SELECT id, user_id AS userId, code_verifier AS codeVerifier FROM google_drive_oauth_states WHERE state_hash = ? AND used_at IS NULL AND julianday(expires_at) > julianday('now') LIMIT 1"
+        ).bind(stateHash).first();
+        if (!oauthState) return new Response("Google authorization expired or was already used. Return to V.ZON and try again.", { status: 400 });
+        const consumed = await env.DB.prepare(
+          "UPDATE google_drive_oauth_states SET used_at = CURRENT_TIMESTAMP WHERE id = ? AND used_at IS NULL AND julianday(expires_at) > julianday('now')"
+        ).bind(oauthState.id).run();
+        if (Number(consumed?.meta?.changes || 0) !== 1) return new Response("Google authorization was already used.", { status: 409 });
+
+        const config = googleDriveConfig(env);
+        const tokens = await googleTokenRequest({
+          code,
+          client_id: config.clientId,
+          client_secret: config.clientSecret,
+          redirect_uri: config.redirectUri,
+          grant_type: "authorization_code",
+          code_verifier: oauthState.codeVerifier
+        });
+        const existing = await env.DB.prepare(
+          "SELECT encrypted_tokens AS encryptedTokens FROM google_drive_connections WHERE user_id = ? LIMIT 1"
+        ).bind(oauthState.userId).first();
+        let previous = {};
+        if (existing?.encryptedTokens) previous = await decryptGoogleTokenPayload(existing.encryptedTokens, config.keyBytes);
+        const refreshToken = tokens.refresh_token || previous.refreshToken;
+        if (!refreshToken) return new Response("Google did not return a refresh token. Disconnect the existing V.ZON app permission in your Google Account and try again.", { status: 400 });
+        const encryptedTokens = await encryptGoogleTokenPayload({
+          refreshToken,
+          accessToken: tokens.access_token || null,
+          expiresAt: Date.now() + Math.max(0, Number(tokens.expires_in || 0)) * 1000
+        }, config.keyBytes);
+        await env.DB.prepare(
+          "INSERT INTO google_drive_connections (user_id, encrypted_tokens, token_type, scope, connected_at, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET encrypted_tokens = excluded.encrypted_tokens, token_type = excluded.token_type, scope = excluded.scope, updated_at = CURRENT_TIMESTAMP"
+        ).bind(oauthState.userId, encryptedTokens, tokens.token_type || "Bearer", tokens.scope || "https://www.googleapis.com/auth/drive.file").run();
+        return new Response("<!doctype html><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>V.ZON Drive</title><main style=\"font:16px system-ui;max-width:420px;margin:12vh auto;padding:24px;text-align:center\"><h2>Google Drive connected</h2><p>You can return to V.ZON. This test connection does not enable private attachment sharing yet.</p><button onclick=\"window.close()\">Close</button></main>", {
+          headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }
+        });
+      } catch (error) {
+        console.error("Google Drive callback failed:", error);
+        return new Response("Google Drive connection failed. Return to V.ZON and try again.", { status: 500 });
+      }
+    }
+
+    if (url.pathname === "/api/integrations/google-drive/disconnect" && request.method === "POST") {
+      try {
+        if (!googleDriveEnabled(env)) return json({ error: "Google Drive test integration is disabled." }, 503);
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const config = googleDriveConfig(env);
+        const connection = await env.DB.prepare(
+          "SELECT encrypted_tokens AS encryptedTokens FROM google_drive_connections WHERE user_id = ? LIMIT 1"
+        ).bind(session.userId).first();
+        if (connection?.encryptedTokens) {
+          try {
+            const tokens = await decryptGoogleTokenPayload(connection.encryptedTokens, config.keyBytes);
+            if (tokens.refreshToken) {
+              await fetch("https://oauth2.googleapis.com/revoke", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams({ token: tokens.refreshToken })
+              });
+            }
+          } catch (error) {
+            console.warn("Google token revocation could not be confirmed:", error);
+          }
+        }
+        await env.DB.prepare("DELETE FROM google_drive_connections WHERE user_id = ?").bind(session.userId).run();
+        return json({ success: true, connected: false });
+      } catch (error) {
+        console.error("Google Drive disconnect failed:", error);
+        return json({ error: "Could not disconnect Google Drive." }, 500);
       }
     }
 
