@@ -9,10 +9,12 @@ const publicDir = path.join(root, "public");
 const userA = "11111111-1111-4111-8111-111111111111";
 const userB = "22222222-2222-4222-8222-222222222222";
 const deviceA = "33333333-3333-4333-8333-333333333333";
+const deviceA2 = "55555555-5555-4555-8555-555555555555";
 const deviceB = "44444444-4444-4444-8444-444444444444";
 const deviceC = "55555555-5555-4555-8555-555555555555";
 const tokens = {
   "test-token-alice": { userId: userA, deviceId: deviceA },
+  "test-token-alice-2": { userId: userA, deviceId: deviceA2 },
   "test-token-bob": { userId: userB, deviceId: deviceB },
   "test-token-charlie": { userId: userB, deviceId: deviceC }
 };
@@ -136,8 +138,10 @@ await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const base = "http://127.0.0.1:" + server.address().port;
 const browser = await chromium.launch({ headless: true });
 const contextA = await browser.newContext();
+const contextA2 = await browser.newContext();
 const contextB = await browser.newContext();
 const pageA = await contextA.newPage();
+const pageA2 = await contextA2.newPage();
 const pageB = await contextB.newPage();
 
 async function openDevice(page, authToken, deviceId, userId) {
@@ -151,15 +155,28 @@ async function evaluate(page, fn, arg) { return page.evaluate(fn, arg); }
 
 try {
   await openDevice(pageA, "test-token-alice", deviceA, userA);
+  await openDevice(pageA2, "test-token-alice-2", deviceA2, userA);
   await openDevice(pageB, "test-token-bob", deviceB, userB);
 
   const bobIdentity = await evaluate(pageA, async userId => {
     return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
   }, userB);
   const aliceIdentity = await evaluate(pageB, async userId => {
-    return (await e2ee.getDeviceBundles(userId, { identityOnly: true }))[0];
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA);
   }, userA);
-  if (!bobIdentity || !aliceIdentity) throw new Error("Peer device identity was not published.");
+  const aliceSecondDeviceIdentity = await evaluate(pageA, async userId => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA2);
+  }, userA);
+  const alicePrimaryIdentityOnSecond = await evaluate(pageA2, async userId => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA);
+  }, userA);
+  const aliceSecondIdentityOnBob = await evaluate(pageB, async userId => {
+    return (await e2ee.getDeviceBundles(userId, { identityOnly: true })).find(device => device.deviceId === deviceA2);
+  }, userA);
+  if (!bobIdentity || !aliceIdentity || !aliceSecondDeviceIdentity ||
+      !alicePrimaryIdentityOnSecond || !aliceSecondIdentityOnBob) {
+    throw new Error("Peer or linked-device identity was not published.");
+  }
 
   const untrustedResult = await evaluate(pageA, async device => {
     try { await e2ee.createSession(device); return "unexpectedly-created"; }
@@ -168,7 +185,10 @@ try {
   if (!untrustedResult.includes("Verify and trust")) throw new Error("Untrusted identity was not blocked.");
 
   await evaluate(pageA, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), bobIdentity);
+  await evaluate(pageA, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceSecondDeviceIdentity);
+  await evaluate(pageA2, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), alicePrimaryIdentityOnSecond);
   await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceIdentity);
+  await evaluate(pageB, async v => e2ee.trustDevice(v.deviceId, v.fingerprint), aliceSecondIdentityOnBob);
 
   const firstEnvelope = await evaluate(pageA, async userId =>
     e2ee.prepareOutgoingMessage(userId, "Alice to Bob", "browser-test-message-001"), userB);
@@ -187,10 +207,14 @@ try {
   if (tamperResult === "unexpectedly-decrypted") throw new Error("Tampered Olm ciphertext was accepted.");
   const firstText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
   if (firstText !== "Alice to Bob") throw new Error("Valid message failed after tamper attempt.");
+  const firstTextOnAliceSecondDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
+  if (firstTextOnAliceSecondDevice !== "Alice to Bob") throw new Error("Sender's linked device did not receive the encrypted self-sync copy.");
 
   const replyEnvelope = await evaluate(pageB, async userId => e2ee.prepareOutgoingMessage(userId, "Bob to Alice"), userA);
   const replyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope), replyEnvelope);
   if (replyText !== "Bob to Alice") throw new Error("Bob-to-Alice decryption failed.");
+  const replyTextOnAliceSecond = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope), replyEnvelope);
+  if (replyTextOnAliceSecond !== "Bob to Alice") throw new Error("Reply did not fan out to the sender's linked device.");
 
   const prepared = await evaluate(pageA, async () => {
     return e2ee.prepareAttachment(new File(["secret attachment payload"], "private-note.txt", { type: "text/plain" }));
@@ -223,8 +247,10 @@ try {
     });
 
   await pageA.reload();
+  await pageA2.reload();
   await pageB.reload();
   await pageA.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
+  await pageA2.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
   await pageB.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
   const retryEnvelopeAfterReload = await evaluate(pageA, async ({ userId, id }) =>
     e2ee.prepareOutgoingMessage(userId, "Retry must reuse identical ciphertext", id), {
@@ -235,6 +261,8 @@ try {
   }
   const retryText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope), retryEnvelopeAfterReload);
   if (retryText !== "Retry must reuse identical ciphertext") throw new Error("Persisted outbox envelope failed to decrypt.");
+  const retryTextOnLinkedDevice = await evaluate(pageA2, async envelope => e2ee.openIncomingMessage(envelope), retryEnvelopeAfterReload);
+  if (retryTextOnLinkedDevice !== "Retry must reuse identical ciphertext") throw new Error("Retry envelope did not reach the sender's linked device.");
   await evaluate(pageA, async id => e2ee.acknowledgeOutgoingMessage(id), retryClientMessageId);
 
   const retryAfterReload = await evaluate(pageA, async userId =>
@@ -270,9 +298,10 @@ try {
     throw new Error("Two accounts/devices in one browser context shared E2EE identity storage.");
   }
 
-  console.log("PASS: two isolated browser devices, untrusted-key blocking, signed prekeys, ciphertext tamper rejection and recovery, two-way Olm messaging, AES-GCM attachment encryption, encrypted session persistence, identity-change detection, and per-account/device local-storage isolation.");
+  console.log("PASS: three isolated browser devices with multi-device fan-out, untrusted-key blocking, signed prekeys, ciphertext tamper rejection and recovery, two-way Olm messaging, AES-GCM attachment encryption, encrypted session persistence, identity-change detection, and per-account/device local-storage isolation.");
 } finally {
   await contextA.close();
+  await contextA2.close();
   await contextB.close();
   await browser.close();
   await new Promise(resolve => server.close(resolve));
