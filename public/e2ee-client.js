@@ -210,6 +210,94 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     };
   }
 
+  function bytesToBase64(bytes) {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBytes(value) {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  async function prepareAttachment(file) {
+    if (!file || typeof file.arrayBuffer !== "function") throw new Error("A readable file or Blob is required.");
+    const plain = new Uint8Array(await file.arrayBuffer());
+    if (!plain.length || plain.length > 1048560) throw new Error("Attachment must be between 1 byte and 1 MB before encryption.");
+    const rawKey = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain));
+    if (ciphertext.length > 1048576) throw new Error("Encrypted attachment exceeds the server's 1 MB limit.");
+    return {
+      upload: {
+        fileName: "encrypted.bin",
+        mimeType: "application/octet-stream",
+        dataBase64: bytesToBase64(ciphertext)
+      },
+      descriptor: {
+        version: 1,
+        kind: "attachment",
+        algorithm: "AES-256-GCM",
+        key: bytesToBase64(rawKey),
+        iv: bytesToBase64(iv),
+        fileName: String(file.name || "attachment").slice(0, 180),
+        mimeType: String(file.type || "application/octet-stream").slice(0, 120),
+        byteSize: plain.length
+      }
+    };
+  }
+
+  async function createAttachmentEnvelope(recipientDeviceId, mediaId, prepared) {
+    if (!mediaId || !prepared?.descriptor) throw new Error("Uploaded encrypted media and its descriptor are required.");
+    const descriptor = {
+      ...prepared.descriptor,
+      mediaId: String(mediaId)
+    };
+    return encryptForDevice(recipientDeviceId, JSON.stringify(descriptor));
+  }
+
+  async function openAttachmentEnvelope(envelope) {
+    const plaintext = await decryptEnvelope(envelope);
+    let descriptor;
+    try { descriptor = JSON.parse(plaintext); }
+    catch { throw new Error("Decrypted attachment descriptor is invalid."); }
+    if (descriptor?.version !== 1 || descriptor.kind !== "attachment" ||
+        descriptor.algorithm !== "AES-256-GCM" ||
+        typeof descriptor.mediaId !== "string" ||
+        typeof descriptor.key !== "string" || typeof descriptor.iv !== "string" ||
+        typeof descriptor.fileName !== "string" || typeof descriptor.mimeType !== "string") {
+      throw new Error("Unsupported or incomplete encrypted attachment descriptor.");
+    }
+
+    const response = await fetch("/api/media/" + encodeURIComponent(descriptor.mediaId), {
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + authToken }
+    });
+    if (!response.ok) throw new Error("Encrypted attachment download failed (" + response.status + ").");
+    const ciphertext = await response.arrayBuffer();
+    const key = await crypto.subtle.importKey("raw", base64ToBytes(descriptor.key), "AES-GCM", false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: base64ToBytes(descriptor.iv) },
+      key,
+      ciphertext
+    );
+    if (plain.byteLength !== Number(descriptor.byteSize)) {
+      throw new Error("Decrypted attachment size does not match its authenticated descriptor.");
+    }
+    return {
+      blob: new Blob([plain], { type: descriptor.mimeType }),
+      fileName: descriptor.fileName,
+      mimeType: descriptor.mimeType,
+      byteSize: plain.byteLength
+    };
+  }
+
   async function decryptEnvelope(envelope) {
     if (!envelope || envelope.version !== 1 || envelope.protocol !== "vzon-olm-v1" ||
         envelope.recipientDeviceId !== deviceId || typeof envelope.senderDeviceId !== "string") {
@@ -236,6 +324,9 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
     createSession,
     encryptForDevice,
     decryptEnvelope,
+    prepareAttachment,
+    createAttachmentEnvelope,
+    openAttachmentEnvelope,
     async replenishKeys(count = 50) { return publishKeys(count); },
     async close() { db.close(); }
   };
