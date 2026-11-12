@@ -377,7 +377,14 @@ export default {
            ON CONFLICT(device_id, key_id) DO NOTHING`
         ).bind(crypto.randomUUID(), session.deviceId, key.id, key.key, key.signature, session.deviceId));
 
-        const results = await env.DB.batch(statements);
+        const results = [];
+        // Keep each D1 batch comfortably below the per-batch statement ceiling.
+        // The conditional INSERT still enforces the 100-key inventory cap
+        // across batches and concurrent publication requests.
+        for (let offset = 0; offset < statements.length; offset += 20) {
+          const batchResults = await env.DB.batch(statements.slice(offset, offset + 20));
+          results.push(...batchResults);
+        }
         const published = results.reduce((total, result) => total + Number(result?.meta?.changes || 0), 0);
         // Treat a repeated publication as success when every submitted key
         // already exists. This matters when the server committed a batch but
