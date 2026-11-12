@@ -864,6 +864,13 @@ async function remoteMessageFromRow(row){
    const payload=JSON.parse(decoded);
    if(payload?.version===1&&payload.kind==='sticker')return {...base,type:'sticker',text:String(payload.emoji||''),stickerUrl:''};
    if(payload?.version===1&&payload.kind==='reaction')return {...base,type:'reaction',targetMessageId:String(payload.targetMessageId||''),emoji:payload.emoji?String(payload.emoji):null};
+   if(payload?.version===1&&payload.kind==='attachment'){
+    const mime=String(payload.mimeType||'application/octet-stream').toLowerCase();
+    let type=payload.type||'file';
+    if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';
+    if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';
+    return {...base,type,mediaId:String(payload.mediaId||''),name:String(payload.fileName||'Attachment'),mime,size:Number(payload.byteSize)||0,duration:payload.duration||'',url:'',encryptedAttachment:true,e2eeDescriptor:payload};
+   }
    if(payload?.version===1&&payload.kind==='attachment'&&typeof payload.mediaId==='string')return {...base,type:payload.type==='voice'?'voice':payload.type==='image'?'image':'file',mediaId:payload.mediaId,name:String(payload.fileName||'Attachment'),mime:String(payload.mimeType||'application/octet-stream'),size:Number(payload.byteSize)||0,duration:String(payload.duration||''),url:'',e2ee:true,encryptedAttachment:payload};
   }catch{}
  }
