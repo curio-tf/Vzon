@@ -282,6 +282,42 @@ mod tests {
     }
 
     #[test]
+    fn tampered_ciphertext_is_rejected_without_consuming_valid_message() {
+        let mut alice = VzonCrypto::new();
+        let mut bob = VzonCrypto::new();
+        let bundle: PublicBundle = serde_json::from_str(&bob.public_bundle(1).unwrap()).unwrap();
+        let key = &bundle.one_time_keys[0];
+        let session = alice.start_session(
+            &bundle.ed25519_identity_key,
+            &bundle.curve25519_identity_key,
+            &key.key,
+            &key.id,
+            &key.signature,
+        ).unwrap();
+
+        let clear = "authenticated-ciphertext-must-not-be-tampered";
+        let envelope = alice.encrypt(&session, clear).unwrap();
+        let mut tampered: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+        let ciphertext = tampered["ciphertext"].as_str().unwrap().to_owned();
+        let replacement = if ciphertext.starts_with('A') { "B" } else { "A" };
+        tampered["ciphertext"] = serde_json::Value::String(
+            replacement.to_owned() + &ciphertext[1..]
+        );
+
+        let sender_curve = alice.account.curve25519_key().to_base64();
+        assert!(bob.decrypt(
+            &session,
+            &sender_curve,
+            &serde_json::to_string(&tampered).unwrap(),
+        ).is_err());
+
+        let opened: Decrypted = serde_json::from_str(
+            &bob.decrypt(&session, &sender_curve, &envelope).unwrap()
+        ).unwrap();
+        assert_eq!(opened.plaintext, clear);
+    }
+
+    #[test]
     fn exported_state_restores_sessions() {
         let mut alice = VzonCrypto::new();
         let mut bob = VzonCrypto::new();
