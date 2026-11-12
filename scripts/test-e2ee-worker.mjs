@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { webcrypto } from "node:crypto";
+import { chromium } from "playwright";
 
 const root = process.cwd();
 const stateDir = path.join(root, ".wrangler", "e2ee-worker-test");
@@ -95,6 +96,9 @@ const worker = spawn("npx", [
   "--persist-to", stateDir, "--config", "wrangler.jsonc"
 ], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
 let workerOutput = "";
+let browser = null;
+let contextAlice = null;
+let contextBob = null;
 worker.stdout.on("data", chunk => { workerOutput = (workerOutput + chunk.toString()).slice(-6000); });
 worker.stderr.on("data", chunk => { workerOutput = (workerOutput + chunk.toString()).slice(-6000); });
 
@@ -197,7 +201,147 @@ try {
     throw new Error("Worker changed or exposed the opaque E2EE message payload.");
   }
 
-  console.log("PASS: real Worker + local D1 auth, E2EE key publication, identity-only lookup, concurrent one-time-key claims, full-inventory idempotent prekey retries, identity replacement rejection, authenticated bundle access, and opaque ciphertext persistence.");
+  // Run the real browser adapter against this same Worker/D1 instance.
+  browser = await chromium.launch({ headless: true });
+  contextAlice = await browser.newContext();
+  contextBob = await browser.newContext();
+  const pageAlice = await contextAlice.newPage();
+  const pageBob = await contextBob.newPage();
+
+  async function openRealDevice(page, account) {
+    await page.goto(base + "/");
+    return page.evaluate(async config => {
+      const { createVzonE2EE } = await import("/e2ee-client.js");
+      window.realE2EE = await createVzonE2EE(config);
+      const publication = await window.realE2EE.ensurePublished();
+      return { fingerprint: window.realE2EE.getLocalFingerprint(), publication };
+    }, { authToken: account.token, deviceId: account.deviceId, userId: account.userId });
+  }
+
+  await openRealDevice(pageAlice, alice);
+  await openRealDevice(pageBob, bob);
+
+  const bobBundle = await pageAlice.evaluate(async userId =>
+    (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], bob.userId);
+  const aliceBundle = await pageBob.evaluate(async userId =>
+    (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], alice.userId);
+  if (!bobBundle || !aliceBundle) throw new Error("Real Worker did not return both browser device identities.");
+  await pageAlice.evaluate(({ id, fingerprint }) => realE2EE.trustDevice(id, fingerprint), {
+    id: bobBundle.deviceId, fingerprint: bobBundle.fingerprint
+  });
+  await pageBob.evaluate(({ id, fingerprint }) => realE2EE.trustDevice(id, fingerprint), {
+    id: aliceBundle.deviceId, fingerprint: aliceBundle.fingerprint
+  });
+
+  const textPayload = await pageAlice.evaluate(async userId =>
+    realE2EE.prepareOutgoingMessage(userId, JSON.stringify({
+      version: 1, kind: "text", text: "REAL WORKER E2EE TEST"
+    }), "real-worker-text-001"), bob.userId);
+  if (JSON.stringify(textPayload).includes("REAL WORKER E2EE TEST")) {
+    throw new Error("Plaintext appeared in the real Worker test envelope.");
+  }
+  const realSend = await pageAlice.evaluate(async data => {
+    const response = await fetch("/api/messages/send", {
+      method: "POST", headers: {
+        Authorization: "Bearer " + data.token, "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        peerUserId: data.peerUserId, peerUsername: "e2eebob",
+        clientMessageId: data.clientMessageId,
+        encryptedContent: data.encryptedContent, contentType: "text"
+      })
+    });
+    return { status: response.status, body: await response.json() };
+  }, {
+    token: alice.token, peerUserId: bob.userId,
+    clientMessageId: "real-worker-text-001",
+    encryptedContent: JSON.stringify(textPayload)
+  });
+  if (realSend.status !== 200 || !realSend.body.success || !realSend.body.conversationId) {
+    throw new Error("Real Worker rejected encrypted text: " + JSON.stringify(realSend));
+  }
+  const realHistory = await pageBob.evaluate(async data => {
+    const response = await fetch("/api/conversations/" + encodeURIComponent(data.conversationId) + "/messages?limit=20", {
+      headers: { Authorization: "Bearer " + data.token }, cache: "no-store"
+    });
+    return { status: response.status, body: await response.json() };
+  }, { conversationId: realSend.body.conversationId, token: bob.token });
+  const storedEncryptedText = realHistory.body.messages?.find(message => message.clientMessageId === "real-worker-text-001");
+  if (realHistory.status !== 200 || storedEncryptedText?.encryptedContent !== JSON.stringify(textPayload)) {
+    throw new Error("Real Worker did not persist the exact opaque Olm envelope.");
+  }
+  const decryptedRealText = await pageBob.evaluate(async row =>
+    realE2EE.openIncomingMessage(JSON.parse(row.encryptedContent), row.senderId), storedEncryptedText);
+  if (JSON.parse(decryptedRealText).text !== "REAL WORKER E2EE TEST") {
+    throw new Error("Recipient browser could not decrypt text retrieved from real Worker history.");
+  }
+
+  const preparedRealMedia = await pageAlice.evaluate(async () =>
+    realE2EE.prepareAttachment(new File(["real Worker encrypted media"], "private-file.txt", { type: "text/plain" })));
+  const uploadedRealMedia = await pageAlice.evaluate(async data => {
+    const response = await fetch("/api/conversations/" + encodeURIComponent(data.conversationId) + "/media", {
+      method: "POST", headers: {
+        Authorization: "Bearer " + data.token, "Content-Type": "application/json"
+      }, body: JSON.stringify(data.upload)
+    });
+    return { status: response.status, body: await response.json() };
+  }, {
+    conversationId: realSend.body.conversationId, token: alice.token,
+    upload: preparedRealMedia.upload
+  });
+  if (uploadedRealMedia.status !== 201 || !uploadedRealMedia.body.mediaId) {
+    throw new Error("Real Worker rejected encrypted media upload: " + JSON.stringify(uploadedRealMedia));
+  }
+  const mediaDescriptor = {
+    ...preparedRealMedia.descriptor,
+    mediaId: uploadedRealMedia.body.mediaId,
+    type: "file",
+    duration: ""
+  };
+  const mediaPayload = await pageAlice.evaluate(async data =>
+    realE2EE.prepareOutgoingMessage(data.peerUserId, JSON.stringify(data.descriptor), data.clientMessageId), {
+      peerUserId: bob.userId, descriptor: mediaDescriptor, clientMessageId: "real-worker-media-001"
+    });
+  const mediaSent = await pageAlice.evaluate(async data => {
+    const response = await fetch("/api/conversations/" + encodeURIComponent(data.conversationId) + "/messages", {
+      method: "POST", headers: {
+        Authorization: "Bearer " + data.token, "Content-Type": "application/json"
+      }, body: JSON.stringify({
+        clientMessageId: data.clientMessageId,
+        encryptedContent: data.encryptedContent,
+        contentType: "file"
+      })
+    });
+    return { status: response.status, body: await response.json() };
+  }, {
+    conversationId: realSend.body.conversationId, token: alice.token,
+    clientMessageId: "real-worker-media-001", encryptedContent: JSON.stringify(mediaPayload)
+  });
+  if (mediaSent.status !== 201 || !mediaSent.body.message?.id) {
+    throw new Error("Real Worker rejected encrypted attachment descriptor: " + JSON.stringify(mediaSent));
+  }
+  const mediaRow = await pageBob.evaluate(async data => {
+    const response = await fetch("/api/conversations/" + encodeURIComponent(data.conversationId) + "/messages?limit=20", {
+      headers: { Authorization: "Bearer " + data.token }, cache: "no-store"
+    });
+    const body = await response.json();
+    return body.messages?.find(message => message.clientMessageId === data.clientMessageId);
+  }, {
+    conversationId: realSend.body.conversationId, token: bob.token,
+    clientMessageId: "real-worker-media-001"
+  });
+  const openedDescriptor = await pageBob.evaluate(async row =>
+    JSON.parse(await realE2EE.openIncomingMessage(JSON.parse(row.encryptedContent), row.senderId)), mediaRow);
+  const openedRealMedia = await pageBob.evaluate(async descriptor => {
+    const opened = await realE2EE.openAttachmentDescriptor(descriptor);
+    return { text: await opened.blob.text(), fileName: opened.fileName, mimeType: opened.mimeType };
+  }, openedDescriptor);
+  if (openedRealMedia.text !== "real Worker encrypted media" ||
+      openedRealMedia.fileName !== "private-file.txt" || openedRealMedia.mimeType !== "text/plain") {
+    throw new Error("Real Worker encrypted media failed its recipient-side decrypt test.");
+  }
+
+  console.log("PASS: actual Worker + local D1 key publication, atomic prekey claims, identity-bound browser Olm text exchange, opaque message persistence, and AES-GCM attachment upload/download/decryption.");
 } finally {
   worker.kill("SIGTERM");
   await delay(500);
