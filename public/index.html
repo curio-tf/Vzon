@@ -911,7 +911,7 @@ async function loadRemoteMedia(message,force=false){
  if(message.mediaAttempted&&!force)return message;
  message.mediaAttempted=true;message.mediaError='';
  message.mediaLoading=(async()=>{
-  const cached=await Promise.race([readCachedMedia(message.mediaId).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),1200))]);
+  const cached=message.encryptedAttachment?null:await Promise.race([readCachedMedia(message.mediaId).catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),1200))]);
   if(cached?.blob?.size){
    const mime=String(cached.mime||message.mime||cached.blob.type||'application/octet-stream').toLowerCase();
    return applyLoadedMedia(message,cached.blob,mime,cached.fileName);
@@ -920,12 +920,19 @@ async function loadRemoteMedia(message,force=false){
   try{
    const response=await fetch('/api/media/'+encodeURIComponent(message.mediaId),{method:'GET',cache:'no-store',headers:{Authorization:'Bearer '+authToken},signal:controller.signal});
    if(!response.ok){let detail={};try{detail=await response.json()}catch(_){}throw new Error(detail.error||'Media download failed ('+response.status+').')}
-   const blob=await response.blob();
-   if(!blob.size)throw new Error('The server returned an empty attachment.');
-   if(blob.size>1048576)throw new Error('The attachment exceeds the 1 MB limit.');
-   const mime=String(response.headers.get('Content-Type')||message.mime||blob.type||'application/octet-stream').split(';')[0].toLowerCase();
-   if(!/^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i.test(mime))throw new Error('The server returned an unsupported media type.');
-   let fileName=message.name||'Attachment';try{fileName=decodeURIComponent(response.headers.get('X-Vzon-File-Name')||fileName)}catch(_){}
+   const serverBlob=await response.blob();
+   if(!serverBlob.size)throw new Error('The server returned an empty attachment.');
+   if(serverBlob.size>1048576)throw new Error('The attachment exceeds the 1 MB limit.');
+   let blob=serverBlob,mime=String(response.headers.get('Content-Type')||message.mime||serverBlob.type||'application/octet-stream').split(';')[0].toLowerCase();
+   let fileName=message.name||'Attachment';
+   if(message.encryptedAttachment){
+    if(!e2eeClient)throw new Error('E2EE is not initialized on this device.');
+    const opened=await e2eeClient.openAttachmentDescriptor(message.encryptedAttachment);
+    blob=opened.blob;mime=opened.mimeType;fileName=opened.fileName;
+   }else{
+    try{fileName=decodeURIComponent(response.headers.get('X-Vzon-File-Name')||fileName)}catch(_){}
+   }
+   if(!/^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i.test(mime))throw new Error('The decrypted attachment has an unsupported media type.');
    writeCachedMedia(message.mediaId,blob,mime,fileName).catch(error=>console.warn('Local media cache unavailable:',error));
    return applyLoadedMedia(message,blob,mime,fileName);
   }catch(error){if(error.name==='AbortError')throw new Error('Media download timed out. Tap to retry.');throw error}
