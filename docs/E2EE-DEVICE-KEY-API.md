@@ -39,7 +39,7 @@ Returns the authenticated device's count of unused one-time prekeys. The client 
 
 `GET /api/e2ee/bundle?userId=<V.ZON-user-UUID>`
 
-Returns every published device (up to 20) for the target account, excluding the requesting device. Add `identityOnly=1` to read identity keys without consuming a one-time key. Otherwise it atomically claims at most one unused one-time key per device using a single SQLite UPDATE ... RETURNING statement. A device may have `oneTimeKey: null` when its pool is empty; the client must not establish a new session without a valid signed one-time key.
+Returns every published device (up to 20) for the target account, excluding the requesting device. Add `identityOnly=1` to read public identity keys without consuming a one-time key. A full one-time-key claim for another account requires an existing two-member direct conversation; the client creates that conversation before establishing the first session. The claim atomically consumes at most one unused one-time key per device using a single SQLite UPDATE ... RETURNING statement. A device may have `oneTimeKey: null` when its pool is empty; the client must not establish a new session without a valid signed one-time key.
 
 The server can see account/device identifiers, public keys, key-claim timing, and traffic metadata. It must never receive plaintext or private Olm state.
 
