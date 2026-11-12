@@ -230,7 +230,7 @@ try {
   const bobBundle = await pageAlice.evaluate(async userId =>
     (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], carol.userId);
   const aliceBundle = await pageBob.evaluate(async userId =>
-    (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], alice.userId);
+    (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], realAlice.userId);
   if (!bobBundle || !aliceBundle) throw new Error("Real Worker did not return both browser device identities.");
   await pageAlice.evaluate(({ id, fingerprint }) => realE2EE.trustDevice(id, fingerprint), {
     id: bobBundle.deviceId, fingerprint: bobBundle.fingerprint
@@ -292,7 +292,7 @@ try {
     });
     return { status: response.status, body: await response.json() };
   }, {
-    conversationId: realSend.body.conversationId, token: alice.token,
+    conversationId: realSend.body.conversationId, token: realAlice.token,
     upload: preparedRealMedia.upload
   });
   if (uploadedRealMedia.status !== 201 || !uploadedRealMedia.body.mediaId) {
@@ -320,7 +320,7 @@ try {
     });
     return { status: response.status, body: await response.json() };
   }, {
-    conversationId: realSend.body.conversationId, token: alice.token,
+    conversationId: realSend.body.conversationId, token: realAlice.token,
     clientMessageId: "real-worker-media-001", encryptedContent: JSON.stringify(mediaPayload)
   });
   if (mediaSent.status !== 201 || !mediaSent.body.message?.id) {
