@@ -32,9 +32,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Resolve and lock Rust dependencies
+      - name: Resolve Rust dependencies only when no lockfile exists
         working-directory: crypto-wasm
-        run: cargo generate-lockfile
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
       - name: Run native cryptographic tests
         working-directory: crypto-wasm
         run: cargo test --locked
