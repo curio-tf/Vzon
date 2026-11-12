@@ -342,34 +342,7 @@ export default {
           return json({ error: "Invalid E2EE key bundle." }, 400);
         }
 
-        const existing = await env.DB.prepare(
-          "SELECT ed25519_identity_key AS ed25519, curve25519_identity_key AS curve25519 FROM e2ee_device_keys WHERE device_id = ? AND user_id = ? LIMIT 1"
-        ).bind(session.deviceId, session.userId).first();
-
-        if (existing && (existing.ed25519 !== ed25519 || existing.curve25519 !== curve25519)) {
-          return json({ error: "E2EE identity key changed. Explicit key-rotation approval is required." }, 409);
-        }
-
-        const availableCount = await env.DB.prepare(
-          "SELECT COUNT(*) AS count FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL"
-        ).bind(session.deviceId).first();
-        if (Number(availableCount?.count || 0) + keys.length > 100) {
-          return json({ error: "This device already has enough unused one-time prekeys. Claim or wait for existing keys before replenishing." }, 409);
-        }
-
         const seen = new Set();
-        const statements = [
-          env.DB.prepare(
-            `INSERT INTO e2ee_device_keys
-             (device_id, user_id, ed25519_identity_key, curve25519_identity_key, protocol, published_at)
-             VALUES (?, ?, ?, ?, 'vzon-olm-v1', CURRENT_TIMESTAMP)
-             ON CONFLICT(device_id) DO UPDATE SET published_at = CURRENT_TIMESTAMP
-             WHERE e2ee_device_keys.user_id = excluded.user_id
-               AND e2ee_device_keys.ed25519_identity_key = excluded.ed25519_identity_key
-               AND e2ee_device_keys.curve25519_identity_key = excluded.curve25519_identity_key`
-          ).bind(session.deviceId, session.userId, ed25519, curve25519)
-        ];
-
         for (const key of keys) {
           if (!key || typeof key.id !== "string" || key.id.length < 1 || key.id.length > 100 ||
               typeof key.key !== "string" || key.key.length < 40 || key.key.length > 200 ||
@@ -378,15 +351,41 @@ export default {
             return json({ error: "Invalid or duplicate one-time prekey." }, 400);
           }
           seen.add(key.id);
-          statements.push(env.DB.prepare(
-            `INSERT INTO e2ee_one_time_keys (id, device_id, key_id, public_key, signature)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(device_id, key_id) DO NOTHING`
-          ).bind(crypto.randomUUID(), session.deviceId, key.id, key.key, key.signature));
         }
 
-        await env.DB.batch(statements);
-        return json({ success: true, published: keys.length });
+        // Insert identity first, then re-read it. This closes the concurrent
+        // first-publish race: a second different identity cannot attach keys
+        // to the first device identity.
+        await env.DB.prepare(
+          `INSERT INTO e2ee_device_keys
+           (device_id, user_id, ed25519_identity_key, curve25519_identity_key, protocol, published_at)
+           VALUES (?, ?, ?, ?, 'vzon-olm-v1', CURRENT_TIMESTAMP)
+           ON CONFLICT(device_id) DO NOTHING`
+        ).bind(session.deviceId, session.userId, ed25519, curve25519).run();
+
+        const storedIdentity = await env.DB.prepare(
+          "SELECT ed25519_identity_key AS ed25519, curve25519_identity_key AS curve25519 FROM e2ee_device_keys WHERE device_id = ? AND user_id = ? LIMIT 1"
+        ).bind(session.deviceId, session.userId).first();
+        if (!storedIdentity || storedIdentity.ed25519 !== ed25519 || storedIdentity.curve25519 !== curve25519) {
+          return json({ error: "E2EE identity key changed. Explicit key-rotation approval is required." }, 409);
+        }
+
+        const statements = keys.map(key => env.DB.prepare(
+          `INSERT INTO e2ee_one_time_keys (id, device_id, key_id, public_key, signature)
+           SELECT ?, ?, ?, ?, ?
+           WHERE (SELECT COUNT(*) FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL) < 100
+           ON CONFLICT(device_id, key_id) DO NOTHING`
+        ).bind(crypto.randomUUID(), session.deviceId, key.id, key.key, key.signature, session.deviceId));
+
+        const results = await env.DB.batch(statements);
+        const published = results.reduce((total, result) => total + Number(result?.meta?.changes || 0), 0);
+        const inventory = await env.DB.prepare(
+          "SELECT COUNT(*) AS count FROM e2ee_one_time_keys WHERE device_id = ? AND claimed_at IS NULL"
+        ).bind(session.deviceId).first();
+        if (Number(inventory?.count || 0) >= 100 && published < keys.length) {
+          return json({ error: "Prekey inventory reached its 100-key limit. Retry after keys are claimed.", published }, 409);
+        }
+        return json({ success: true, published });
       } catch (error) {
         console.error("E2EE key publication failed:", error);
         return json({ error: "Could not publish E2EE keys." }, 500);
