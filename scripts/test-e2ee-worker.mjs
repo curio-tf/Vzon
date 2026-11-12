@@ -344,6 +344,12 @@ try {
     realE2EE.prepareOutgoingMessage(data.peerUserId, JSON.stringify(data.descriptor), data.clientMessageId), {
       peerUserId: carol.userId, descriptor: mediaDescriptor, clientMessageId: "real-worker-media-001"
     });
+  const textSessionId = textPayload.envelopes.find(envelope => envelope.recipientDeviceId === carol.deviceId)?.sessionId;
+  const mediaSessionId = mediaPayload.envelopes.find(envelope => envelope.recipientDeviceId === carol.deviceId)?.sessionId;
+  if (!textSessionId || mediaSessionId !== textSessionId) {
+    throw new Error("Sender replaced its Olm session between text and attachment: text=" +
+      textSessionId + ", media=" + mediaSessionId);
+  }
   const mediaSent = await pageAlice.evaluate(async data => {
     const response = await fetch("/api/conversations/" + encodeURIComponent(data.conversationId) + "/messages", {
       method: "POST", headers: {
