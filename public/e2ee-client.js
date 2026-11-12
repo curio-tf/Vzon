@@ -346,7 +346,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     return encryptForDevice(recipientDeviceId, JSON.stringify(descriptor));
   }
 
-  async function openAttachmentDescriptor(descriptor) {
+  async function openAttachmentDescriptor(descriptor, suppliedCiphertext = null) {
     if (descriptor?.version !== 1 || descriptor.kind !== "attachment" ||
         descriptor.algorithm !== "AES-256-GCM" ||
         typeof descriptor.mediaId !== "string" ||
@@ -354,12 +354,15 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
         typeof descriptor.fileName !== "string" || typeof descriptor.mimeType !== "string") {
       throw new Error("Unsupported or incomplete encrypted attachment descriptor.");
     }
-    const response = await fetch("/api/media/" + encodeURIComponent(descriptor.mediaId), {
-      cache: "no-store",
-      headers: { Authorization: "Bearer " + authToken }
-    });
-    if (!response.ok) throw new Error("Encrypted attachment download failed (" + response.status + ").");
-    const ciphertext = await response.arrayBuffer();
+    let ciphertext = suppliedCiphertext;
+    if (ciphertext === null) {
+      const response = await fetch("/api/media/" + encodeURIComponent(descriptor.mediaId), {
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + authToken }
+      });
+      if (!response.ok) throw new Error("Encrypted attachment download failed (" + response.status + ").");
+      ciphertext = await response.arrayBuffer();
+    }
     const key = await globalThis.crypto.subtle.importKey("raw", base64ToBytes(descriptor.key), "AES-GCM", false, ["decrypt"]);
     const plain = await globalThis.crypto.subtle.decrypt(
       { name: "AES-GCM", iv: base64ToBytes(descriptor.iv) },
