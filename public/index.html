@@ -1219,6 +1219,7 @@ const initialPosition=initialChatPositionFor===String(current)&&c.messages.lengt
  function close(){popovers().classList.remove('show')}
  async function setReaction(id,emoji){
  let c=state.contacts.find(x=>x.id===current),m=c?.messages.find(x=>x.id===id);if(!m)return;
+ if(m.pendingReactionE2EE&&m.pendingReactionE2EE.emoji!==(emoji||null)){toast('A previous encrypted reaction is still pending. Retry that reaction before changing it.');return;}
  const previous=Array.isArray(m.reactions)?m.reactions.slice():[];
  m.reactions=previous.filter(r=>r.from!=='me');if(emoji)m.reactions.push({emoji,from:'me'});delete m.reaction;
  let host=$('messages'),oldTop=host.scrollTop;save();renderMessages();requestAnimationFrame(()=>{host.scrollTop=oldTop});close();
@@ -1226,10 +1227,6 @@ const initialPosition=initialChatPositionFor===String(current)&&c.messages.lengt
   try{
    await ensureE2EETrustForUser(c.id,c.name||'this contact');await ensureE2EETrustForUser(state.profile.id,'your other devices');
    const conversationId=await ensureRemoteConversation(c);
-   if(m.pendingReactionE2EE&&m.pendingReactionE2EE.emoji!==(emoji||null)){
-    await e2eeClient.discardOutgoingMessage(m.pendingReactionE2EE.clientMessageId);
-    delete m.pendingReactionE2EE;
-   }
    const pending=m.pendingReactionE2EE?.emoji===(emoji||null)?m.pendingReactionE2EE:null;
    const clientMessageId=pending?.clientMessageId||rand();
    if(!pending){m.pendingReactionE2EE={emoji:emoji||null,clientMessageId,encryptedContent:''};save();}
@@ -1379,8 +1376,7 @@ async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await fingerprintInput.arrayBuffer()));
  const fingerprint=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
  if(c.pendingMediaE2EE&&c.pendingMediaE2EE.fingerprint!==fingerprint){
-  await e2eeClient.discardOutgoingMessage(c.pendingMediaE2EE.clientMessageId).catch(()=>{});
-  delete c.pendingMediaE2EE;
+  throw new Error('A previous encrypted attachment is still pending. Retry it with the same file before sending another attachment.');
  }
  let pending=c.pendingMediaE2EE?.fingerprint===fingerprint?c.pendingMediaE2EE:null;
  if(!pending){
@@ -1461,8 +1457,9 @@ async function sendText(){
  const c=state.contacts.find(x=>String(x.id)===String(current));
  if(!c)return;
  if(c.pendingE2EE&&c.pendingE2EE.text!==text){
-  await e2eeClient?.discardOutgoingMessage(c.pendingE2EE.clientMessageId).catch(()=>{});
-  delete c.pendingE2EE;
+  input.value=c.pendingE2EE.text;input.style.height='42px';updateComposerAction();
+  toast('A previous encrypted message is still pending. Retry it before sending another message.');
+  return;
  }
  const retry=c.pendingE2EE?.text===text?c.pendingE2EE:null;
  const clientMessageId=retry?.clientMessageId||crypto.randomUUID();
@@ -1545,6 +1542,7 @@ $('attachBtn').onclick=()=>{modal(`<h3>Attach</h3><p>Choose what you want to sha
 async function sendSticker(st){
  if(!current)return;
  const c=state.contacts.find(item=>String(item.id)===String(current));if(!c)return;
+ if(c.pendingStickerE2EE&&c.pendingStickerE2EE.sticker!==st){toast('A previous encrypted sticker is still pending. Retry it before sending another sticker.');return;}
  closeModal();
  try{
   if(isRemoteUserContact(c)){
@@ -1552,10 +1550,6 @@ async function sendSticker(st){
    await ensureE2EETrustForUser(c.id,c.name||'this contact');
    await ensureE2EETrustForUser(state.profile.id,'your other devices');
    const conversationId=await ensureRemoteConversation(c);
-   if(c.pendingStickerE2EE&&c.pendingStickerE2EE.sticker!==st){
-    await e2eeClient.discardOutgoingMessage(c.pendingStickerE2EE.clientMessageId);
-    delete c.pendingStickerE2EE;
-   }
    let pending=c.pendingStickerE2EE?.sticker===st?c.pendingStickerE2EE:null;
    const clientMessageId=pending?.clientMessageId||rand();
    if(!pending){pending={sticker:st,clientMessageId,encryptedContent:''};c.pendingStickerE2EE=pending;save();}
