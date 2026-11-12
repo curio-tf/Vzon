@@ -90,6 +90,7 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
 
   const sessionsByDevice = persisted?.sessionsByDevice || {};
   const identityPins = persisted?.identityPins || {};
+  let keysPublished = !!persisted?.keysPublished;
 
   async function persist() {
     const cryptoState = crypto.export_state();
@@ -97,7 +98,8 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
       version: 1,
       cryptoState,
       sessionsByDevice,
-      identityPins
+      identityPins,
+      keysPublished
     });
   }
 
@@ -132,13 +134,14 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
       })
     });
     crypto.mark_public_keys_uploaded();
+    keysPublished = true;
     await persist();
     return { published: bundle.one_time_keys.length };
   }
 
-  async function getDeviceBundles(userId) {
+  async function getDeviceBundles(userId, { identityOnly = false } = {}) {
     if (!/^[a-f0-9-]{36}$/i.test(String(userId))) throw new Error("Invalid V.ZON user ID.");
-    const result = await api("/api/e2ee/bundle?userId=" + encodeURIComponent(userId));
+    const result = await api("/api/e2ee/bundle?userId=" + encodeURIComponent(userId) + (identityOnly ? "&identityOnly=1" : ""));
     return Promise.all((result.devices || []).map(async device => {
       const fingerprint = await sha256Fingerprint(
         device.ed25519IdentityKey,
@@ -224,6 +227,7 @@ export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-w
 
   return {
     publishKeys,
+    async ensurePublished() { if (!keysPublished) return publishKeys(50); return { published: 0 }; },
     getDeviceBundles,
     trustDevice,
     createSession,
