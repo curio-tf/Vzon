@@ -120,3 +120,10 @@ Validation and limits:
 - The server implementation currently in this branch is an initial compatible endpoint implementation, not a validated integration of Claude's exact `worker/e2ee.js`. It must be reconciled against the supplied module before use.
 - **No deployment, remote migration, production change, merge, or live D1 test occurred.**
 - This branch is an integration work-in-progress and must not be deployed. Do not describe V.ZON as E2EE until client integration, legacy plaintext-path removal, and two-device tests pass.
+
+
+### 2026-11-12 — E2EE device enrollment race fix
+
+- `3222dc1`: changed the E2EE per-account device cap from a separate `COUNT`-then-`INSERT` sequence to a conditional `INSERT OR IGNORE ... SELECT ... WHERE COUNT(*) < limit`. This makes the cap decision part of the SQLite write statement, preventing concurrent new-device enrollments from both passing a stale count and exceeding the configured limit.
+- Validation: fetched the committed Worker source and parsed it successfully with the JavaScript runtime after removing module export syntax for the parser check. This is a syntax check only; it is not a Cloudflare Worker/D1 integration test.
+- Still not complete: E2EE client modules/WASM are not installed in `public/e2ee/`; `public/index.html` still sends legacy `vzon-plain-v1:` content. Do not deploy or describe V.ZON as E2EE until frontend integration and end-to-end tests pass.
