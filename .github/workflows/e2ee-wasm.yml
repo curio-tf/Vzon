@@ -1,0 +1,33 @@
+name: E2EE crypto validation
+
+on:
+  push:
+    branches:
+      - e2ee-integration-prototype-2026-11-12
+    paths:
+      - "crypto-wasm/**"
+      - ".github/workflows/e2ee-wasm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Run native cryptographic tests
+        working-directory: crypto-wasm
+        run: cargo test --locked
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked
+      - name: Build browser WebAssembly package
+        working-directory: crypto-wasm
+        run: wasm-pack build --target web --release
+      - name: Confirm browser package artifacts
+        working-directory: crypto-wasm
+        run: test -s pkg/vzon_crypto_wasm.js && test -s pkg/vzon_crypto_wasm_bg.wasm
