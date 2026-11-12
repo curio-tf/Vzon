@@ -1,0 +1,46 @@
+name: Build V.ZON Olm WASM
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "e2ee/wasm/**"
+      - ".github/workflows/build-e2ee-wasm.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install matching wasm-bindgen CLI
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - name: Build vodozemac WASM
+        working-directory: e2ee
+        run: |
+          cargo build --manifest-path wasm/Cargo.toml --release --target wasm32-unknown-unknown
+          mkdir -p ../public/e2ee/pkg
+          wasm-bindgen --target web --out-dir ../public/e2ee/pkg --out-name vzon_olm_wasm \
+            wasm/target/wasm32-unknown-unknown/release/vzon_olm_wasm.wasm
+      - name: Commit generated browser runtime
+        run: |
+          git add public/e2ee/pkg
+          if git diff --cached --quiet; then
+            echo "No generated WASM changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Build V.ZON Olm browser WASM runtime"
+          git push
