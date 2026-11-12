@@ -204,8 +204,12 @@ try {
   const encryptedContent = JSON.stringify({
     version: 1, protocol: "vzon-olm-v1",
     senderDeviceId: alice.deviceId,
-    envelopes: [{ recipientDeviceId: bob.deviceId, body: { ciphertext: "OPAQUE-CIPHERTEXT-ONLY" } }],
-    localCopy: { algorithm: "AES-256-GCM-LOCAL", ciphertext: "LOCAL-OPAQUE-COPY" }
+    envelopes: [{
+      version: 1, protocol: "vzon-olm-v1", senderDeviceId: alice.deviceId,
+      recipientDeviceId: bob.deviceId, sessionId: "test-olm-session",
+      body: { version: 1, algorithm: "vzon-olm-v1", session_id: "test-olm-session", message_type: 0, ciphertext: "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=" }
+    }],
+    localCopy: { version: 1, algorithm: "AES-256-GCM-LOCAL", iv: "MDEyMzQ1Njc4OWFiY2RlZg==", ciphertext: "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=" }
   });
   const sent = await api(alice, "/api/messages/send", {
     method: "POST",
