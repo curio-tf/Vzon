@@ -133,6 +133,15 @@ try {
   if (!identityOnly.response.ok || !peer || peer.oneTimeKey !== null || peer.availablePrekeys !== 2) {
     throw new Error("Identity-only bundle lookup consumed or omitted a prekey.");
   }
+  const blockedClaim = await api(alice, "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId));
+  if (blockedClaim.response.status !== 403) throw new Error("Server allowed prekey consumption before a direct conversation existed.");
+
+  const directConversation = await api(alice, "/api/conversations/direct", {
+    method: "POST", body: JSON.stringify({ peerUserId: bob.userId })
+  });
+  if (!directConversation.response.ok || !directConversation.body.conversationId) {
+    throw new Error("Could not create direct conversation before prekey claim: " + directConversation.text);
+  }
 
   const claims = await Promise.all([
     api(alice, "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId)),
@@ -226,6 +235,12 @@ try {
 
   await openRealDevice(pageAlice, realAlice);
   await openRealDevice(pageBob, carol);
+  const realDirectConversation = await api(realAlice, "/api/conversations/direct", {
+    method: "POST", body: JSON.stringify({ peerUserId: carol.userId })
+  });
+  if (!realDirectConversation.response.ok || !realDirectConversation.body.conversationId) {
+    throw new Error("Could not create the real E2EE direct conversation: " + realDirectConversation.text);
+  }
 
   const bobBundle = await pageAlice.evaluate(async userId =>
     (await realE2EE.getDeviceBundles(userId, { identityOnly: true }))[0], carol.userId);
