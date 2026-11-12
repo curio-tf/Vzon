@@ -102,6 +102,7 @@ const server = http.createServer(async (req, res) => {
           deviceId: device.deviceId, deviceName: device.deviceName, protocol: device.protocol,
           ed25519IdentityKey: device.ed25519IdentityKey,
           curve25519IdentityKey: device.curve25519IdentityKey,
+          availablePrekeys: device.keys.filter(item => !item.claimed).length,
           oneTimeKey: key ? { id: key.id, key: key.key, signature: key.signature } : null
         });
       }
