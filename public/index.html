@@ -1298,23 +1298,37 @@ async function uploadRemoteMedia(c,blob,fileName,mimeType,type,duration=''){
  try{const status=await chatApi('/api/integrations/google-drive/status');driveConnected=!!(status.enabled&&status.connected)}catch(error){console.warn('Google Drive test status unavailable:',error)}
  if(driveConnected&&blob.size>10*1024*1024)throw new Error('Google Drive test attachments are limited to 10 MB.');
  if(!driveConnected&&blob.size>1048576)throw new Error('Attachments are limited to 1 MB unless your Google Drive is connected.');
+ const dataUrl=driveConnected?null:await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});
+ const dataBase64=dataUrl?dataUrl.split(',')[1]||'':'';
+ const uploadForConversation=async(id)=>{
+  if(driveConnected){
+   const uploadUrl='/api/conversations/'+encodeURIComponent(id)+'/media/google-drive-test?fileName='+encodeURIComponent(fileName||'attachment');
+   const response=await fetch(uploadUrl,{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+authToken,'Content-Type':mimeType},body:blob});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok){const error=new Error(data.error||'Google Drive test upload failed ('+response.status+').');error.status=response.status;throw error}
+   return data;
+  }
+  return chatApi('/api/conversations/'+encodeURIComponent(id)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})});
+ };
  let conversationId=await ensureRemoteConversation(c),uploaded;
- if(driveConnected){
-  const uploadDriveFile=async(id)=>{const uploadUrl='/api/conversations/'+encodeURIComponent(id)+'/media/google-drive-test?fileName='+encodeURIComponent(fileName||'attachment');const response=await fetch(uploadUrl,{method:'POST',cache:'no-store',headers:{Authorization:'Bearer '+authToken,'Content-Type':mimeType},body:blob});const data=await response.json().catch(()=>({}));return {response,data}};
-  let result=await uploadDriveFile(conversationId);
-  if(result.response.status===404){c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);result=await uploadDriveFile(conversationId)}
-  uploaded=result.data;
-  if(!result.response.ok)throw new Error(uploaded.error||'Google Drive test upload failed ('+result.response.status+').');
- }else{
-  const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error('Could not read this file.'));reader.onload=()=>resolve(String(reader.result||''));reader.readAsDataURL(blob)});
-  const dataBase64=dataUrl.split(',')[1]||'';
-  try{uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}
-  catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/media',{method:'POST',body:JSON.stringify({fileName,mimeType,dataBase64})})}
+ try{uploaded=await uploadForConversation(conversationId)}
+ catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);uploaded=await uploadForConversation(conversationId)}
+ let payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};
+ const clientMessageId=rand(),sendMediaMessage=()=>chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})});
+ let sent;
+ try{sent=await sendMediaMessage()}
+ catch(error){
+  if(error.status!==404)throw error;
+  const staleMediaId=payload.mediaId;
+  c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);
+  uploaded=await uploadForConversation(conversationId);
+  payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};
+  if(driveConnected&&staleMediaId){
+   try{await chatApi('/api/media/'+encodeURIComponent(staleMediaId)+'/delete',{method:'POST'})}
+   catch(cleanupError){console.warn('Could not clean up stale Drive upload:',cleanupError)}
+  }
+  sent=await sendMediaMessage();
  }
- const payload={mediaId:uploaded.mediaId,name:uploaded.fileName,mime:uploaded.mimeType,type,size:blob.size,duration};
- const clientMessageId=rand();let sent;
- try{sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}
- catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);sent=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages',{method:'POST',body:JSON.stringify({clientMessageId,encryptedContent:encodeRemoteText('vzon-media-v1:'+JSON.stringify(payload)),contentType:type==='voice'?'audio':type})})}
  const message=remoteMessageFromRow(sent.message);if(!message)throw new Error('Media message could not be confirmed.');
  message.url=URL.createObjectURL(blob);message.name=fileName;message.mime=mimeType;message.size=blob.size;message.duration=duration;
  writeCachedMedia(message.mediaId,blob,mimeType,fileName).catch(error=>console.warn('Local media cache unavailable:',error));
