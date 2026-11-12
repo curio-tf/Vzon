@@ -210,8 +210,9 @@ async function googleDriveAccessToken(env, userId) {
     refresh_token: tokens.refreshToken,
     grant_type: "refresh_token"
   });
+  if (!refreshed.access_token) throw new Error("Google did not return a refreshed access token. Reconnect your account.");
   const next = {
-    refreshToken: tokens.refreshToken,
+    refreshToken: refreshed.refresh_token || tokens.refreshToken,
     accessToken: refreshed.access_token,
     expiresAt: Date.now() + Math.max(0, Number(refreshed.expires_in || 0)) * 1000
   };
