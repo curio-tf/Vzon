@@ -11,7 +11,7 @@ const userB = "22222222-2222-4222-8222-222222222222";
 const deviceA = "33333333-3333-4333-8333-333333333333";
 const deviceA2 = "55555555-5555-4555-8555-555555555555";
 const deviceB = "44444444-4444-4444-8444-444444444444";
-const deviceC = "55555555-5555-4555-8555-555555555555";
+const deviceC = "66666666-6666-4666-8666-666666666666";
 const tokens = {
   "test-token-alice": { userId: userA, deviceId: deviceA },
   "test-token-alice-2": { userId: userA, deviceId: deviceA2 },
