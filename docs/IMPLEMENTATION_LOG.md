@@ -6,7 +6,7 @@ This file is the durable handoff record for work on the Google Drive test-integr
 
 - Repository: `curio-tf/Vzon`
 - Working branch: `google-drive-test-integration-2026-11-12`
-- Latest recorded code commit: `1afd4a27af8aeb466dfb45e84565f4841c6d3275`
+- Latest recorded code commit: `9beb7c2a52ed3fd89f61922e799ca78bbdfb992d`
 - Separate checkpoint branch: `checkpoint/keyboard-presence-refinements-2026-11-12` (do not modify)
 - Separate R2 work / PR #4 and E2EE prototype / PR #3 remain untouched.
 - No merge, deployment, Cloudflare configuration, secret entry, D1 migration, or production data change has been performed for this branch.
@@ -49,8 +49,12 @@ This file is the durable handoff record for work on the Google Drive test-integr
 - `ec16bb1a`: moved attachment validation out of the separate direct-message endpoint and into the conversation-scoped message endpoint; verified by re-reading both route blocks. This correction was necessary because the first placement referenced a conversation ID that was not in scope.
 - `7105a248`: downloads now additionally verify that a linked message (when present) belongs to the same conversation and was sent by the attachment owner; legacy pre-linkage rows remain compatible.
 - `1afd4a27`: a post-insert attachment-link failure now returns a server error rather than a client-rejection status, preventing the client from deleting an attachment when the message may already have committed.
+- `ec16bb1a`: moved attachment validation out of the separate direct-message endpoint and into the conversation-scoped message endpoint; both routes were re-inspected to confirm correct variable scope.
+- `7105a248`: download now verifies the linked message belongs to the same conversation and was sent by the attachment owner, while preserving compatibility for older rows without message IDs.
+- `1afd4a27`: post-insert attachment-link failure returns a server error, not a definite client rejection, because the message may already have committed.
+- `9beb7c2a`: definite 4xx failures during the stale-conversation recovery attempt also trigger cleanup of the current uploaded object.
 - Validation performed: migration 0008 SQL executed successfully against an in-memory SQLite schema matching the two attachment tables; resulting columns and indexes were confirmed. This does not substitute for a Cloudflare D1 migration run.
-- Migration SQL passed an in-memory SQLite execution check. GitHub Actions has not provided a successful validation run for this latest work; no JavaScript syntax result, full Worker/frontend integration, actual Drive API behavior, or real D1 execution is confirmed.
+- Migration SQL passed an in-memory SQLite execution check. GitHub Actions run 754 (on this code series) failed all four jobs, including the runner-availability diagnostic, with no step details; this is consistent with the previously observed runner/account restriction, but does not validate source syntax. No successful JavaScript syntax result, full Worker/frontend integration, actual Drive API behavior, or real D1 execution is confirmed.
 
 ### 2026-11-12 — download authorization audit
 
