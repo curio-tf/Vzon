@@ -1495,10 +1495,27 @@ export default {
           "SELECT drive_file_id AS driveFileId FROM google_drive_test_attachments WHERE id = ? AND owner_id = ? AND deleted_at IS NULL LIMIT 1"
         ).bind(googleDriveTestDeleteRoute[1], session.userId).first();
         if (!file) return json({ error: "Attachment not found." }, 404);
-        await googleDriveDeleteTestFile(env, session.userId, file.driveFileId);
-        await env.DB.prepare(
+        // Mark the attachment unavailable before deleting the remote object, so
+        // concurrent recipient downloads cannot start during deletion.
+        const marked = await env.DB.prepare(
           "UPDATE google_drive_test_attachments SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ? AND deleted_at IS NULL"
         ).bind(googleDriveTestDeleteRoute[1], session.userId).run();
+        if (Number(marked?.meta?.changes || 0) !== 1) {
+          return json({ error: "Attachment is already being deleted or is unavailable." }, 409);
+        }
+        try {
+          await googleDriveDeleteTestFile(env, session.userId, file.driveFileId);
+        } catch (driveError) {
+          // Restore availability if Google confirms deletion did not complete.
+          try {
+            await env.DB.prepare(
+              "UPDATE google_drive_test_attachments SET deleted_at = NULL WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL"
+            ).bind(googleDriveTestDeleteRoute[1], session.userId).run();
+          } catch (restoreError) {
+            console.error("Google Drive deletion rollback failed; attachment remains blocked:", restoreError);
+          }
+          throw driveError;
+        }
         return json({ success: true, futureDownloadsBlocked: true });
       } catch (error) {
         console.error("Google Drive test deletion failed:", error);
