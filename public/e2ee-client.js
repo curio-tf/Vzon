@@ -183,6 +183,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
           ed25519IdentityKey: device.ed25519IdentityKey,
           curve25519IdentityKey: device.curve25519IdentityKey,
           fingerprint,
+          userId: String(targetUserId),
           trusted: false
         };
         await persist();
@@ -192,7 +193,10 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
         throw new Error("KEY_ACCOUNT_MISMATCH: This device identity is already bound to a different V.ZON account.");
       }
       if (!pin.userId) {
+        // Old pins did not record the owning account. Rebind only after the
+        // user verifies the fingerprint again; never silently preserve trust.
         pin.userId = String(targetUserId);
+        pin.trusted = false;
         await persist();
       }
       return { ...device, userId: String(targetUserId), fingerprint, trusted: !!pin.trusted };
