@@ -428,8 +428,8 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     };
   }
 
-  async function openAttachmentEnvelope(envelope) {
-    const plaintext = await decryptEnvelope(envelope);
+  async function openAttachmentEnvelope(envelope, expectedSenderUserId) {
+    const plaintext = await decryptEnvelope(envelope, expectedSenderUserId);
     let descriptor;
     try { descriptor = JSON.parse(plaintext); }
     catch { throw new Error("Decrypted attachment descriptor is invalid."); }
