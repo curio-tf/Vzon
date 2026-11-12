@@ -1396,21 +1396,32 @@ async function sendText(){
  if(!text||!current)return;
  const c=state.contacts.find(x=>String(x.id)===String(current));
  if(!c)return;
- let encryptedContent;
+ if(c.pendingE2EE&&c.pendingE2EE.text!==text){
+  await e2eeClient?.discardOutgoingMessage(c.pendingE2EE.clientMessageId).catch(()=>{});
+  delete c.pendingE2EE;
+ }
+ const retry=c.pendingE2EE?.text===text?c.pendingE2EE:null;
+ const clientMessageId=retry?.clientMessageId||crypto.randomUUID();
+ const replyId=retry?.replyId??replyTarget?.id??null;
+ let encryptedContent=retry?.encryptedContent||'';
  try{
   if(!isRemoteUserContact(c))await resolveRemoteUserContact(c);
   if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
   await ensureE2EETrustForUser(c.id,c.name||'this contact');
   await ensureE2EETrustForUser(state.profile.id,'your other devices');
-  encryptedContent=JSON.stringify(await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify({version:1,kind:'text',text,replyTo:replyTarget?.id?String(replyTarget.id):null})));
+  if(!c.pendingE2EE)c.pendingE2EE={clientMessageId,text,replyId,encryptedContent:''};
+  if(!encryptedContent){
+   const payload=await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify({version:1,kind:'text',text,replyTo:replyId?String(replyId):null}),clientMessageId);
+   encryptedContent=JSON.stringify(payload);
+   c.pendingE2EE={clientMessageId,text,replyId,encryptedContent};
+   save();
+  }
  }catch(error){
   console.error('V.ZON E2EE preparation failed:',error);
   toast(error.message||'Message could not be encrypted.');
   return;
  }
- const clientMessageId=crypto.randomUUID();
  const pendingId='pending-'+clientMessageId;
- const replyId=replyTarget?.id||null;
  const pending={id:pendingId,clientMessageId,from:'me',type:'text',text,time:Date.now(),remote:true,pending:true,e2ee:true};
  if(replyId)pending.replyTo=replyId;
  c.messages.push(pending);
@@ -1441,6 +1452,8 @@ async function sendText(){
      result.message.conversationId!==result.conversationId){
    throw new Error('The server did not confirm that this exact encrypted message was saved.');
   }
+  await e2eeClient.acknowledgeOutgoingMessage(clientMessageId);
+  delete c.pendingE2EE;
   const message=await remoteMessageFromRow(result.message);
   if(!message)throw new Error('The server saved the message but returned an unreadable encrypted message.');
   if(replyId)message.replyTo=replyId;
@@ -1455,7 +1468,7 @@ async function sendText(){
   save();renderChats();if(current===c.id)renderMessages();
   if(!input.value.trim()){input.value=text;input.style.height='42px';updateComposerAction();}
   console.error('V.ZON encrypted text send failed:',error);
-  toast(error.message||'Encrypted message could not be sent.');
+  toast(error.message||'Encrypted message could not be sent. Retry to resend the same encrypted envelope.');
  }
 }
 function updateReplyPreview(){let box=$('replyPreview');if(!box)return;box.hidden=!replyTarget;if(replyTarget){$('replyPreviewText').textContent=replyTarget.text||'Attachment';} }
