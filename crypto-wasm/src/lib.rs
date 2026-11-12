@@ -50,6 +50,14 @@ impl VzonCrypto {
         VzonCrypto { account: Account::new(), sessions: BTreeMap::new() }
     }
 
+    /// Return this device's long-lived public identity keys without generating prekeys.
+    pub fn public_identity(&self) -> Result<String, JsValue> {
+        serde_json::to_string(&serde_json::json!({
+            "ed25519_identity_key": self.account.ed25519_key().to_base64(),
+            "curve25519_identity_key": self.account.curve25519_key().to_base64()
+        })).map_err(js_err)
+    }
+
     /// Public keys only. Private keys never leave this WASM object through this method.
     pub fn public_bundle(&mut self, one_time_key_count: usize) -> Result<String, JsValue> {
         if one_time_key_count == 0 || one_time_key_count > 100 {
