@@ -839,7 +839,31 @@ function encodeRemoteText(value){const bytes=new TextEncoder().encode(value);let
 function decodeRemoteText(value){if(typeof value!=='string'||!value.startsWith(REMOTE_MESSAGE_PREFIX))return null;try{let s=value.slice(REMOTE_MESSAGE_PREFIX.length).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const binary=atob(s),bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));return new TextDecoder().decode(bytes)}catch{return null}}
 async function chatApi(path,options={}){if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');const headers={...(options.headers||{}),Authorization:'Bearer '+authToken};if(options.body)headers['Content-Type']='application/json';const response=await fetch(path,{...options,cache:'no-store',headers});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}return data}
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
-function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}if(decoded.startsWith('vzon-sticker-v1:')){try{const meta=JSON.parse(decoded.slice(16));return {...base,type:'sticker',text:String(meta.emoji||''),stickerUrl:''}}catch{return null}}if(decoded.startsWith('vzon-reaction-v1:')){try{const meta=JSON.parse(decoded.slice(17));return {...base,type:'reaction',targetMessageId:String(meta.targetMessageId||''),emoji:meta.emoji?String(meta.emoji):null}}catch{return null}}return {...base,type:'text',text:decoded}}
+async function remoteMessageFromRow(row){
+ const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';
+ let decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null),e2ee=false;
+ if(decoded===null&&stored.trim().startsWith('{')){
+  try{
+   const envelope=JSON.parse(stored);
+   if(envelope?.version===1&&envelope.protocol==='vzon-olm-v1'&&Array.isArray(envelope.envelopes)){
+    if(!e2eeClient)throw new Error('This device has no active E2EE session.');
+    decoded=await e2eeClient.openIncomingMessage(envelope);e2ee=true;
+   }
+  }catch(error){
+   let created=String(row.createdAt||'');if(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?$/.test(created))created=created.replace(' ','T')+'Z';
+   let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();
+   return {id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null,type:'text',text:'Unable to decrypt this end-to-end encrypted message on this device.',e2ee:true,decryptError:true};
+  }
+ }
+ if(decoded===null)return null;
+ let created=String(row.createdAt||'');if(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?$/.test(created))created=created.replace(' ','T')+'Z';
+ let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();
+ const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null,e2ee};
+ if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}
+ if(decoded.startsWith('vzon-sticker-v1:')){try{const meta=JSON.parse(decoded.slice(16));return {...base,type:'sticker',text:String(meta.emoji||''),stickerUrl:''}}catch{return null}}
+ if(decoded.startsWith('vzon-reaction-v1:')){try{const meta=JSON.parse(decoded.slice(17));return {...base,type:'reaction',targetMessageId:String(meta.targetMessageId||''),emoji:meta.emoji?String(meta.emoji):null}}catch{return null}}
+ return {...base,type:'text',text:decoded}
+}
 let mediaCacheDbPromise=null;
 function openMediaCache(){
  if(!('indexedDB' in window))return Promise.resolve(null);
