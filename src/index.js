@@ -865,7 +865,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const result = await env.DB.prepare(
-          "SELECT id, file_name AS fileName, mime_type AS mimeType, byte_size AS byteSize, created_at AS createdAt FROM google_drive_test_attachments WHERE owner_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 50"
+          "SELECT id, file_name AS fileName, mime_type AS mimeType, byte_size AS byteSize, created_at AS createdAt, CASE WHEN deleted_at IS NOT NULL AND drive_deleted_at IS NULL THEN 1 ELSE 0 END AS deletionPending FROM google_drive_test_attachments WHERE owner_id = ? AND (deleted_at IS NULL OR drive_deleted_at IS NULL) ORDER BY created_at DESC LIMIT 50"
         ).bind(session.userId).all();
         return json({ files: result.results || [] });
       } catch (error) {
@@ -1496,41 +1496,51 @@ export default {
       }
     }
 
-    const googleDriveTestDeleteRoute = url.pathname.match(/^\/api\/media\/([a-f0-9-]{36})\/delete$/i);
-    if (googleDriveTestDeleteRoute && request.method === "POST") {
+    const mediaDeleteRoute = url.pathname.match(/^\/api\/media\/([a-f0-9-]{36})\/delete$/i);
+    if (mediaDeleteRoute && request.method === "POST") {
       try {
-        if (!googleDriveEnabled(env)) return json({ error: "Google Drive test transfer is disabled." }, 503);
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
+        const mediaId = mediaDeleteRoute[1];
+
+        // Legacy D1-backed media can also be removed by its uploader when a
+        // message send fails. This is owner-only and does not affect other users.
+        const legacy = await env.DB.prepare(
+          "SELECT id FROM media_attachments WHERE id = ? AND owner_id = ? LIMIT 1"
+        ).bind(mediaId, session.userId).first();
+        if (legacy) {
+          await env.DB.prepare(
+            "DELETE FROM media_attachments WHERE id = ? AND owner_id = ?"
+          ).bind(mediaId, session.userId).run();
+          return json({ success: true, storage: "d1", futureDownloadsBlocked: true });
+        }
+
+        if (!googleDriveEnabled(env)) return json({ error: "Attachment not found." }, 404);
         const file = await env.DB.prepare(
-          "SELECT drive_file_id AS driveFileId FROM google_drive_test_attachments WHERE id = ? AND owner_id = ? AND deleted_at IS NULL LIMIT 1"
-        ).bind(googleDriveTestDeleteRoute[1], session.userId).first();
+          "SELECT drive_file_id AS driveFileId, deleted_at AS deletedAt, drive_deleted_at AS driveDeletedAt FROM google_drive_test_attachments WHERE id = ? AND owner_id = ? LIMIT 1"
+        ).bind(mediaId, session.userId).first();
         if (!file) return json({ error: "Attachment not found." }, 404);
-        // Mark the attachment unavailable before deleting the remote object, so
-        // concurrent recipient downloads cannot start during deletion.
-        const marked = await env.DB.prepare(
-          "UPDATE google_drive_test_attachments SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ? AND deleted_at IS NULL"
-        ).bind(googleDriveTestDeleteRoute[1], session.userId).run();
-        if (Number(marked?.meta?.changes || 0) !== 1) {
-          return json({ error: "Attachment is already being deleted or is unavailable." }, 409);
-        }
-        try {
-          await googleDriveDeleteTestFile(env, session.userId, file.driveFileId);
-        } catch (driveError) {
-          // Restore availability if Google confirms deletion did not complete.
-          try {
-            await env.DB.prepare(
-              "UPDATE google_drive_test_attachments SET deleted_at = NULL WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL"
-            ).bind(googleDriveTestDeleteRoute[1], session.userId).run();
-          } catch (restoreError) {
-            console.error("Google Drive deletion rollback failed; attachment remains blocked:", restoreError);
+
+        // Tombstone first. Never restore download access after an ambiguous
+        // upstream error: Google may have deleted the object before timing out.
+        if (!file.deletedAt) {
+          const marked = await env.DB.prepare(
+            "UPDATE google_drive_test_attachments SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_id = ? AND deleted_at IS NULL"
+          ).bind(mediaId, session.userId).run();
+          if (Number(marked?.meta?.changes || 0) !== 1) {
+            return json({ error: "Attachment is already being deleted." }, 409);
           }
-          throw driveError;
         }
-        return json({ success: true, futureDownloadsBlocked: true });
+        if (!file.driveDeletedAt) {
+          await googleDriveDeleteTestFile(env, session.userId, file.driveFileId);
+          await env.DB.prepare(
+            "UPDATE google_drive_test_attachments SET drive_deleted_at = COALESCE(drive_deleted_at, CURRENT_TIMESTAMP) WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL"
+          ).bind(mediaId, session.userId).run();
+        }
+        return json({ success: true, futureDownloadsBlocked: true, cleanupComplete: true });
       } catch (error) {
-        console.error("Google Drive test deletion failed:", error);
-        return json({ error: "Could not delete the test attachment." }, 500);
+        console.error("Attachment deletion/cleanup failed:", error);
+        return json({ error: "Attachment is blocked from downloads; remote cleanup can be retried." }, 502);
       }
     }
 
