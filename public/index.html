@@ -824,7 +824,7 @@ $('searchChats').addEventListener('input',()=>{renderChats();$('clearChatSearch'
 function renderCalls(){$('callHistory').innerHTML=state.calls.length?state.calls.map(c=>{let start=new Date(c.time),end=c.endedAt?new Date(c.endedAt):null,duration=c.duration!=null?Math.max(0,Math.floor(c.duration)):(end?Math.max(0,Math.floor((end-start)/1000)):null),dur=duration==null?'Not ended':`${Math.floor(duration/60)}m ${duration%60}s`;return `<div class="row call-history-row">${avatarMarkup(state.contacts.find(x=>x.id===c.contactId)||{name:c.name,photo:''})}<span class="rowmain"><strong>${esc(c.name)} · ${esc(c.kind||'voice')} call</strong><small>${c.direction==='Incoming'?'Incoming':'Outgoing'} · ${start.toLocaleDateString()} ${start.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</small><small>${end?'Ended '+end.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}):(c.id===activeCallId?'In progress':'End time unavailable')} · ${dur}</small></span><div class="call-row-actions"><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="voice" aria-label="Audio call">${iconSvg('phone')}</button><button class="plain" data-call-again="${esc(c.contactId||'')}" data-kind="video" aria-label="Video call">${iconSvg('video')}</button></div></div>`}).join(''):'<div class="empty"><div class="glyph">⌕</div><h2>No calls yet</h2><p>Your call history will appear here.</p></div>';$('callHistory').querySelectorAll('[data-call-again]').forEach(b=>b.onclick=()=>{let c=state.contacts.find(x=>x.id===b.dataset.callAgain);if(c){openChat(c.id);startCall(b.dataset.kind)}})}
 function renderSettings(){
  const fingerprint=e2eeClient?.getLocalFingerprint?.()||'';
- const formattedFingerprint=fingerprint?fingerprint.match(/.{1,4}/g).join(' '):'E2EE setup is not ready on this device.';
+ const formattedFingerprint=fingerprint?fingerprint.match(/.{1,4}/g).join(' '):(e2eeInitError?'E2EE unavailable: '+String(e2eeInitError.message||e2eeInitError):'E2EE setup is not ready on this device.');
  $('settingsProfile').innerHTML=`<button class="row" id="editMyProfile" style="padding:0;width:100%;text-align:left;background:transparent">${avatarMarkup(state.profile,'')}<span class="rowmain"><strong>${esc(state.profile.name)}</strong><small>@${esc(state.profile.handle)}</small><small>${esc(state.profile.id)}</small></span><span class="badge">Edit profile</span></button><div class="setting" style="margin-top:16px"><div><strong>End-to-end encryption fingerprint</strong><small>${esc(formattedFingerprint)}</small><small>Compare this fingerprint with your other device before trusting it on a new device.</small></div><button class="secondary" id="copyE2eeFingerprint" ${fingerprint?'':'disabled'}>Copy</button></div>`;
  $('editMyProfile').onclick=editProfile;
  $('copyE2eeFingerprint').onclick=async()=>{if(!fingerprint)return;try{await navigator.clipboard.writeText(fingerprint);toast('E2EE fingerprint copied.')}catch{window.prompt('Copy your E2EE fingerprint:',fingerprint)}};
@@ -1689,9 +1689,10 @@ async function saveAccountKeys(identityPrivate,devicePrivate){
   });
 }
 
-      let authToken=null,e2eeClient=null;
+      let authToken=null,e2eeClient=null,e2eeInitError=null;
 
 async function initializeE2EE(){
+ e2eeInitError=null;
  if(!authToken||!state.account?.deviceId||!state.profile?.id)throw new Error('E2EE requires an authenticated account and device.');
  const {createVzonE2EE}=await import('/e2ee-client.js');
  e2eeClient=await createVzonE2EE({
@@ -1758,7 +1759,13 @@ state.profile.id=String(meData.user.id);
 state.profile.handle=String(meData.user.username||state.profile.handle);
 state.profile.name=String(meData.user.displayName||state.profile.name);
 save();
-await initializeE2EE();
+try{
+ await initializeE2EE();
+}catch(e2eeError){
+ e2eeClient=null;
+ e2eeInitError=e2eeError;
+ console.error('E2EE initialization failed; remote message sending remains disabled:',e2eeError);
+}
 
 console.log('V.ZON session verified:',meData);
   return result;
