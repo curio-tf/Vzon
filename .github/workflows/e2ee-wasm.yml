@@ -5,7 +5,11 @@ on:
     branches:
       - feature/secure-messaging
     paths:
-      - "crypto-wasm/**"
+      - "crypto-wasm/Cargo.toml"
+      - "crypto-wasm/src/**"
+      - "crypto-wasm/browser-test.html"
+      - "crypto-wasm/browser-test.mjs"
+      - "crypto-wasm/test-wasm.mjs"
       - "public/e2ee-client.js"
       - "public/index.html"
       - ".github/workflows/e2ee-wasm.yml"
@@ -13,7 +17,11 @@ on:
     branches:
       - e2ee-integration-prototype-2026-11-12
     paths:
-      - "crypto-wasm/**"
+      - "crypto-wasm/Cargo.toml"
+      - "crypto-wasm/src/**"
+      - "crypto-wasm/browser-test.html"
+      - "crypto-wasm/browser-test.mjs"
+      - "crypto-wasm/test-wasm.mjs"
       - "public/e2ee-client.js"
       - "public/index.html"
       - ".github/workflows/e2ee-wasm.yml"
