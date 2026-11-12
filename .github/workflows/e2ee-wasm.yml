@@ -43,6 +43,12 @@ jobs:
         working-directory: crypto-wasm
         run: test -s ../public/crypto-wasm/vzon_crypto_wasm.js && test -s ../public/crypto-wasm/vzon_crypto_wasm_bg.wasm
 
+      - name: Set up Node.js for WASM runtime tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test built WASM encryption at runtime
+        run: node crypto-wasm/test-wasm.mjs
       - name: Upload browser WASM package
         uses: actions/upload-artifact@v4
         with:
