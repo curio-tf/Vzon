@@ -17,6 +17,12 @@
       "database_id": "6243a77f-bf56-4b9c-b5a7-b7591f411e7f"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "vzon-staging-media"
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
