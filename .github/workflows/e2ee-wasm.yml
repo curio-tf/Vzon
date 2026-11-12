@@ -1,9 +1,9 @@
 name: E2EE crypto validation
 
 on:
-  push:
+  pull_request:
     branches:
-      - e2ee-integration-prototype-2026-11-12
+      - feature/secure-messaging
     paths:
       - "crypto-wasm/**"
       - ".github/workflows/e2ee-wasm.yml"
@@ -20,6 +20,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+      - name: Resolve and lock Rust dependencies
+        working-directory: crypto-wasm
+        run: cargo generate-lockfile
       - name: Run native cryptographic tests
         working-directory: crypto-wasm
         run: cargo test --locked
