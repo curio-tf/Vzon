@@ -27,7 +27,7 @@ jobs:
         working-directory: crypto-wasm
         run: cargo test --locked
       - name: Install wasm-pack
-        run: cargo install wasm-pack --locked
+        uses: jetli/wasm-pack-action@v0.4.0
       - name: Build browser WebAssembly package
         working-directory: crypto-wasm
         run: wasm-pack build --target web --release
