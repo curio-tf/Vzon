@@ -4,7 +4,8 @@ import { DurableObject } from "cloudflare:workers";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, Cache-Control, Pragma"
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, Cache-Control, Pragma",
+  "Access-Control-Expose-Headers": "X-Vzon-File-Name, X-Vzon-Storage-Provider"
 };
 
 function json(data, status = 200) {
