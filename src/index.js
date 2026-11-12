@@ -865,7 +865,7 @@ export default {
         const session = await getAuthenticatedSession(request, env);
         if (!session) return json({ error: "Authentication required." }, 401);
         const result = await env.DB.prepare(
-          "SELECT id, file_name AS fileName, mime_type AS mimeType, byte_size AS byteSize, created_at AS createdAt, CASE WHEN deleted_at IS NOT NULL AND drive_deleted_at IS NULL THEN 1 ELSE 0 END AS deletionPending FROM google_drive_test_attachments WHERE owner_id = ? AND (deleted_at IS NULL OR drive_deleted_at IS NULL) ORDER BY created_at DESC LIMIT 50"
+          "SELECT id, file_name AS fileName, mime_type AS mimeType, byte_size AS byteSize, created_at AS createdAt, CASE WHEN deleted_at IS NOT NULL AND drive_deleted_at IS NULL THEN 1 ELSE 0 END AS deletionPending, CASE WHEN linked_at IS NULL THEN 1 ELSE 0 END AS uploadPending FROM google_drive_test_attachments WHERE owner_id = ? AND (deleted_at IS NULL OR drive_deleted_at IS NULL) ORDER BY created_at DESC LIMIT 50"
         ).bind(session.userId).all();
         return json({ files: result.results || [] });
       } catch (error) {
@@ -1307,6 +1307,24 @@ export default {
         const clientMessageId = typeof body.clientMessageId === "string" ? body.clientMessageId : "";
         const encryptedContent = typeof body.encryptedContent === "string" ? body.encryptedContent : "";
         const contentType = typeof body.contentType === "string" ? body.contentType : "text";
+        const mediaId = typeof body.mediaId === "string" ? body.mediaId : "";
+        if (mediaId && !/^[a-f0-9-]{36}$/i.test(mediaId)) {
+          return json({ error: "Invalid attachment reference." }, 400);
+        }
+        let attachmentStore = "";
+        if (mediaId) {
+          const driveAttachment = await env.DB.prepare(
+            "SELECT id FROM google_drive_test_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND linked_at IS NULL LIMIT 1"
+          ).bind(mediaId, conversationId, session.userId).first();
+          if (driveAttachment) attachmentStore = "drive";
+          else {
+            const localAttachment = await env.DB.prepare(
+              "SELECT id FROM media_attachments WHERE id = ? AND conversation_id = ? AND owner_id = ? AND linked_at IS NULL LIMIT 1"
+            ).bind(mediaId, conversationId, session.userId).first();
+            if (localAttachment) attachmentStore = "d1";
+          }
+          if (!attachmentStore) return json({ error: "Attachment is missing, already linked, or belongs to another conversation." }, 409);
+        }
 
         if ((!peerUserId && !/^[a-z0-9_]{3,24}$/.test(peerUsername)) ||
             peerUserId.length > 80 || peerUserId === session.userId) {
@@ -1427,7 +1445,7 @@ export default {
         const media = await env.DB.prepare(
           `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
            FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
-           WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
+           WHERE m.id = ? AND cm.user_id = ? AND m.linked_at IS NOT NULL LIMIT 1`
         ).bind(mediaId, session.userId).first();
         if (media) {
           const encoded = String(media.dataBase64 || "");
@@ -1455,6 +1473,7 @@ export default {
            FROM google_drive_test_attachments a
            WHERE a.id = ?
              AND a.deleted_at IS NULL
+             AND a.linked_at IS NOT NULL
              AND EXISTS (
                SELECT 1 FROM conversation_members recipient_member
                WHERE recipient_member.conversation_id = a.conversation_id
@@ -1745,6 +1764,19 @@ export default {
         }
         if (saved.encryptedContent !== encryptedContent || saved.contentType !== contentType) {
           return json({ error: "Message ID was already used with different content." }, 409);
+        }
+
+        if (mediaId) {
+          const linked = attachmentStore === "drive"
+            ? await env.DB.prepare(
+                "UPDATE google_drive_test_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND deleted_at IS NULL AND linked_at IS NULL"
+              ).bind(saved.id, mediaId, conversationId, session.userId).run()
+            : await env.DB.prepare(
+                "UPDATE media_attachments SET message_id = ?, linked_at = CURRENT_TIMESTAMP WHERE id = ? AND conversation_id = ? AND owner_id = ? AND linked_at IS NULL"
+              ).bind(saved.id, mediaId, conversationId, session.userId).run();
+          if (Number(linked?.meta?.changes || 0) !== 1) {
+            return json({ error: "Message saved, but its attachment could not be linked. Retry sending with the same message ID." }, 409);
+          }
         }
 
         const inserted = Number(insertResult?.meta?.changes || 0) > 0;
