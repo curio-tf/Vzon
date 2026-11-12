@@ -209,10 +209,27 @@ try {
     throw new Error("Encrypted attachment round-trip failed.");
   }
 
+  const retryClientMessageId = "browser-retry-0001";
+  const retryEnvelopeBeforeReload = await evaluate(pageA, async ({ userId, id }) =>
+    e2ee.prepareOutgoingMessage(userId, "Retry must reuse identical ciphertext", id), {
+      userId: userB, id: retryClientMessageId
+    });
+
   await pageA.reload();
   await pageB.reload();
   await pageA.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
   await pageB.waitForFunction(() => !!window.e2ee || !!window.__e2eeError, { timeout: 30000 });
+  const retryEnvelopeAfterReload = await evaluate(pageA, async ({ userId, id }) =>
+    e2ee.prepareOutgoingMessage(userId, "Retry must reuse identical ciphertext", id), {
+      userId: userB, id: retryClientMessageId
+    });
+  if (JSON.stringify(retryEnvelopeBeforeReload) !== JSON.stringify(retryEnvelopeAfterReload)) {
+    throw new Error("Retry after reload did not reuse the exact pending ciphertext.");
+  }
+  const retryText = await evaluate(pageB, async envelope => e2ee.openIncomingMessage(envelope), retryEnvelopeAfterReload);
+  if (retryText !== "Retry must reuse identical ciphertext") throw new Error("Persisted outbox envelope failed to decrypt.");
+  await evaluate(pageA, async id => e2ee.acknowledgeOutgoingMessage(id), retryClientMessageId);
+
   const localCopyText = await evaluate(pageA, async envelope => e2ee.openIncomingMessage(envelope), firstEnvelope);
   if (localCopyText !== "Alice to Bob") throw new Error("Encrypted local sender copy failed after reload.");
   const afterReloadEnvelope = await evaluate(pageA, async userId =>
