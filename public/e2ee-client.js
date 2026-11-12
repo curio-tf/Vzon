@@ -371,6 +371,41 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
       mimeType: descriptor.mimeType, byteSize: plain.byteLength };
   }
 
+  async function openAttachmentDescriptor(descriptor) {
+    if (descriptor?.version !== 1 || descriptor.kind !== "attachment" ||
+        descriptor.algorithm !== "AES-256-GCM" ||
+        typeof descriptor.mediaId !== "string" ||
+        typeof descriptor.key !== "string" || typeof descriptor.iv !== "string" ||
+        typeof descriptor.fileName !== "string" || typeof descriptor.mimeType !== "string") {
+      throw new Error("Unsupported or incomplete encrypted attachment descriptor.");
+    }
+
+    const response = await fetch("/api/media/" + encodeURIComponent(descriptor.mediaId), {
+      cache: "no-store",
+      headers: { Authorization: "Bearer " + authToken }
+    });
+    if (!response.ok) throw new Error("Encrypted attachment download failed (" + response.status + ").");
+    const ciphertext = await response.arrayBuffer();
+    if (!ciphertext.byteLength || ciphertext.byteLength > 1048576) {
+      throw new Error("Encrypted attachment is empty or exceeds the 1 MB limit.");
+    }
+    const key = await globalThis.crypto.subtle.importKey("raw", base64ToBytes(descriptor.key), "AES-GCM", false, ["decrypt"]);
+    const plain = await globalThis.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: base64ToBytes(descriptor.iv) },
+      key,
+      ciphertext
+    );
+    if (plain.byteLength !== Number(descriptor.byteSize)) {
+      throw new Error("Decrypted attachment size does not match its authenticated descriptor.");
+    }
+    return {
+      blob: new Blob([plain], { type: descriptor.mimeType }),
+      fileName: descriptor.fileName,
+      mimeType: descriptor.mimeType,
+      byteSize: plain.byteLength
+    };
+  }
+
   async function openAttachmentEnvelope(envelope) {
     const plaintext = await decryptEnvelope(envelope);
     let descriptor;
@@ -421,6 +456,7 @@ export async function createVzonE2EE({ authToken, deviceId, userId, wasmUrl = "/
     prepareAttachment,
     createAttachmentEnvelope,
     openAttachmentEnvelope,
+    openAttachmentDescriptor,
     openAttachmentDescriptor,
     async replenishKeys(count = 50) { return publishKeys(count); },
     async close() { db.close(); }
