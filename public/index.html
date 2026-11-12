@@ -1470,6 +1470,7 @@ async function sendText(){
   if(!e2eeClient)throw new Error('End-to-end encryption is not ready on this device.');
   await ensureE2EETrustForUser(c.id,c.name||'this contact');
   await ensureE2EETrustForUser(state.profile.id,'your other devices');
+  await ensureRemoteConversation(c);
   if(!c.pendingE2EE){c.pendingE2EE={clientMessageId,text,replyId,encryptedContent:''};save();}
   if(!encryptedContent){
    const payload=await e2eeClient.prepareOutgoingMessage(String(c.id),JSON.stringify({version:1,kind:'text',text,replyTo:replyId?String(replyId):null}),clientMessageId);
