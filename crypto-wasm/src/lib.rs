@@ -92,12 +92,13 @@ impl VzonCrypto {
         remote_otk_id: &str,
         remote_signature: &str,
     ) -> Result<String, JsValue> {
-        let ed = Ed25519PublicKey::from_base64(remote_ed25519).map_err(js_err)?;
-        let curve = Curve25519PublicKey::from_base64(remote_curve25519).map_err(js_err)?;
-        let otk = Curve25519PublicKey::from_base64(remote_otk).map_err(js_err)?;
-        let signature = Ed25519Signature::from_base64(remote_signature).map_err(js_err)?;
-        let signed = format!("{BUNDLE_DOMAIN}|{remote_ed25519}|{remote_curve25519}|{remote_otk_id}|{remote_otk}");
-        ed.verify(signed.as_bytes(), &signature).map_err(js_err)?;
+        let (curve, otk) = verify_remote_otk(
+            remote_ed25519,
+            remote_curve25519,
+            remote_otk,
+            remote_otk_id,
+            remote_signature,
+        ).map_err(|message| JsValue::from_str(&message))?;
 
         let session = self.account
             .create_outbound_session(SessionConfig::version_1(), curve, otk)
@@ -196,6 +197,22 @@ impl Default for VzonCrypto {
     fn default() -> Self { Self::new() }
 }
 
+fn verify_remote_otk(
+    remote_ed25519: &str,
+    remote_curve25519: &str,
+    remote_otk: &str,
+    remote_otk_id: &str,
+    remote_signature: &str,
+) -> Result<(Curve25519PublicKey, Curve25519PublicKey), String> {
+    let ed = Ed25519PublicKey::from_base64(remote_ed25519).map_err(|e| e.to_string())?;
+    let curve = Curve25519PublicKey::from_base64(remote_curve25519).map_err(|e| e.to_string())?;
+    let otk = Curve25519PublicKey::from_base64(remote_otk).map_err(|e| e.to_string())?;
+    let signature = Ed25519Signature::from_base64(remote_signature).map_err(|e| e.to_string())?;
+    let signed = format!("{BUNDLE_DOMAIN}|{remote_ed25519}|{remote_curve25519}|{remote_otk_id}|{remote_otk}");
+    ed.verify(signed.as_bytes(), &signature).map_err(|e| e.to_string())?;
+    Ok((curve, otk))
+}
+
 fn err(message: &str) -> JsValue { JsValue::from_str(message) }
 fn js_err<E: std::fmt::Display>(error: E) -> JsValue { JsValue::from_str(&error.to_string()) }
 
@@ -247,7 +264,7 @@ mod tests {
         let mut bob = VzonCrypto::new();
         let bundle: PublicBundle = serde_json::from_str(&bob.public_bundle(1).unwrap()).unwrap();
         let key = &bundle.one_time_keys[0];
-        let result = alice.start_session(
+        let result = verify_remote_otk(
             &bundle.ed25519_identity_key,
             &bundle.curve25519_identity_key,
             &key.key,
