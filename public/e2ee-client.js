@@ -1,0 +1,235 @@
+const DB_NAME = "vzon-e2ee-v1";
+const STORE = "state";
+const STATE_KEY = "encrypted-protocol-state";
+const DEVICE_KEY = "local-state-aes-key";
+
+function requestResult(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("IndexedDB request failed."));
+  });
+}
+
+function transactionDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error("IndexedDB transaction failed."));
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted."));
+  });
+}
+
+async function openStateDb() {
+  if (!globalThis.indexedDB || !globalThis.crypto?.subtle) {
+    throw new Error("This browser cannot securely persist E2EE state.");
+  }
+  const request = indexedDB.open(DB_NAME, 1);
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+  };
+  return requestResult(request);
+}
+
+async function getOrCreateStorageKey(db) {
+  const readTx = db.transaction(STORE, "readonly");
+  const existing = await requestResult(readTx.objectStore(STORE).get(DEVICE_KEY));
+  await transactionDone(readTx);
+  if (existing) return existing;
+
+  const key = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"]
+  );
+  const writeTx = db.transaction(STORE, "readwrite");
+  writeTx.objectStore(STORE).put(key, DEVICE_KEY);
+  await transactionDone(writeTx);
+  return key;
+}
+
+async function loadEncryptedState(db, key) {
+  const tx = db.transaction(STORE, "readonly");
+  const record = await requestResult(tx.objectStore(STORE).get(STATE_KEY));
+  await transactionDone(tx);
+  if (!record) return null;
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: record.iv },
+    key,
+    record.ciphertext
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+async function saveEncryptedState(db, key, value) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new TextEncoder().encode(JSON.stringify(value));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
+  const tx = db.transaction(STORE, "readwrite");
+  tx.objectStore(STORE).put({ iv, ciphertext }, STATE_KEY);
+  await transactionDone(tx);
+}
+
+async function sha256Fingerprint(ed25519, curve25519) {
+  const bytes = new TextEncoder().encode("VZON-E2EE-IDENTITY-v1|" + ed25519 + "|" + curve25519);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+export async function createVzonE2EE({ authToken, deviceId, wasmUrl = "/crypto-wasm/vzon_crypto_wasm.js" }) {
+  if (!authToken || !deviceId) throw new Error("An authenticated session and device ID are required.");
+
+  const module = await import(wasmUrl);
+  await module.default();
+  const db = await openStateDb();
+  const storageKey = await getOrCreateStorageKey(db);
+
+  let persisted = await loadEncryptedState(db, storageKey);
+  let crypto = persisted?.cryptoState
+    ? module.VzonCrypto.import_state(persisted.cryptoState)
+    : new module.VzonCrypto();
+
+  const sessionsByDevice = persisted?.sessionsByDevice || {};
+  const identityPins = persisted?.identityPins || {};
+
+  async function persist() {
+    const cryptoState = crypto.export_state();
+    await saveEncryptedState(db, storageKey, {
+      version: 1,
+      cryptoState,
+      sessionsByDevice,
+      identityPins
+    });
+  }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      ...options,
+      cache: "no-store",
+      headers: {
+        ...(options.headers || {}),
+        Authorization: "Bearer " + authToken,
+        ...(options.body ? { "Content-Type": "application/json" } : {})
+      }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error || "E2EE key service request failed.");
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  async function publishKeys(count = 50) {
+    const bundle = JSON.parse(crypto.public_bundle(count));
+    await api("/api/e2ee/keys/publish", {
+      method: "POST",
+      body: JSON.stringify({
+        protocol: bundle.protocol,
+        ed25519IdentityKey: bundle.ed25519_identity_key,
+        curve25519IdentityKey: bundle.curve25519_identity_key,
+        oneTimeKeys: bundle.one_time_keys
+      })
+    });
+    crypto.mark_public_keys_uploaded();
+    await persist();
+    return { published: bundle.one_time_keys.length };
+  }
+
+  async function getDeviceBundles(userId) {
+    if (!/^[a-f0-9-]{36}$/i.test(String(userId))) throw new Error("Invalid V.ZON user ID.");
+    const result = await api("/api/e2ee/bundle?userId=" + encodeURIComponent(userId));
+    return Promise.all((result.devices || []).map(async device => {
+      const fingerprint = await sha256Fingerprint(
+        device.ed25519IdentityKey,
+        device.curve25519IdentityKey
+      );
+      const existing = identityPins[device.deviceId];
+      if (existing && (
+        existing.ed25519IdentityKey !== device.ed25519IdentityKey ||
+        existing.curve25519IdentityKey !== device.curve25519IdentityKey
+      )) {
+        throw new Error("KEY_CHANGED: This device's encryption identity changed. Stop and verify it out of band.");
+      }
+      if (!existing) {
+        identityPins[device.deviceId] = {
+          ed25519IdentityKey: device.ed25519IdentityKey,
+          curve25519IdentityKey: device.curve25519IdentityKey,
+          fingerprint,
+          trusted: false
+        };
+        await persist();
+      }
+      return { ...device, fingerprint, trusted: !!identityPins[device.deviceId].trusted };
+    }));
+  }
+
+  async function trustDevice(deviceId, expectedFingerprint) {
+    const pin = identityPins[deviceId];
+    if (!pin) throw new Error("No identity key has been observed for this device.");
+    if (String(expectedFingerprint).replace(/\s+/g, "").toUpperCase() !== pin.fingerprint) {
+      throw new Error("Fingerprint mismatch. The device was not trusted.");
+    }
+    pin.trusted = true;
+    await persist();
+  }
+
+  async function createSession(device) {
+    const pin = identityPins[device.deviceId];
+    if (!pin || !pin.trusted) throw new Error("Verify and trust this device's fingerprint before messaging.");
+    if (!device.oneTimeKey) throw new Error("This device has no unused one-time prekey. Ask it to replenish its keys.");
+    const sessionId = crypto.start_session(
+      device.ed25519IdentityKey,
+      device.curve25519IdentityKey,
+      device.oneTimeKey.key,
+      device.oneTimeKey.id,
+      device.oneTimeKey.signature
+    );
+    sessionsByDevice[device.deviceId] = sessionId;
+    await persist();
+    return sessionId;
+  }
+
+  async function encryptForDevice(recipientDeviceId, plaintext) {
+    const sessionId = sessionsByDevice[recipientDeviceId];
+    if (!sessionId) throw new Error("No established E2EE session for this device.");
+    const body = JSON.parse(crypto.encrypt(sessionId, String(plaintext)));
+    await persist();
+    return {
+      version: 1,
+      protocol: "vzon-olm-v1",
+      senderDeviceId: deviceId,
+      recipientDeviceId,
+      sessionId,
+      body
+    };
+  }
+
+  async function decryptEnvelope(envelope) {
+    if (!envelope || envelope.version !== 1 || envelope.protocol !== "vzon-olm-v1" ||
+        envelope.recipientDeviceId !== deviceId || typeof envelope.senderDeviceId !== "string") {
+      throw new Error("Invalid or misrouted E2EE envelope.");
+    }
+    const pin = identityPins[envelope.senderDeviceId];
+    if (!pin || !pin.trusted) throw new Error("Untrusted sender device. Verify its identity before decrypting.");
+    const opened = JSON.parse(crypto.decrypt(
+      envelope.sessionId || "",
+      pin.curve25519IdentityKey,
+      JSON.stringify(envelope.body)
+    ));
+    sessionsByDevice[envelope.senderDeviceId] = opened.session_id;
+    await persist();
+    return opened.plaintext;
+  }
+
+  return {
+    publishKeys,
+    getDeviceBundles,
+    trustDevice,
+    createSession,
+    encryptForDevice,
+    decryptEnvelope,
+    async replenishKeys(count = 50) { return publishKeys(count); },
+    async close() { db.close(); }
+  };
+}
