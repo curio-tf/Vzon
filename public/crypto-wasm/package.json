@@ -1,0 +1,15 @@
+{
+  "name": "vzon-crypto-wasm",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "vzon_crypto_wasm_bg.wasm",
+    "vzon_crypto_wasm.js",
+    "vzon_crypto_wasm.d.ts"
+  ],
+  "main": "vzon_crypto_wasm.js",
+  "types": "vzon_crypto_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
