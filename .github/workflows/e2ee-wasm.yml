@@ -83,6 +83,8 @@ jobs:
             exit 0
           fi
           git commit -m "Build browser E2EE WASM assets [skip ci]"
+          git fetch origin "$TARGET_BRANCH"
+          git rebase "origin/$TARGET_BRANCH"
           git push origin "HEAD:$TARGET_BRANCH"
       - name: Upload browser WASM package
         uses: actions/upload-artifact@v4
