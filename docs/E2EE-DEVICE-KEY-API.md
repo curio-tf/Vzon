@@ -56,7 +56,7 @@ The server can see account/device identifiers, public keys, key-claim timing, an
 
 ## Remaining before production use
 
-- The E2EE chat integration has not yet been tested against the real Cloudflare Worker and D1 database. The new migration has not been applied and the branch has not been deployed.
+- CI now runs the real Worker code against a local Wrangler/D1 database, including authenticated key publication, concurrent atomic prekey claims, opaque message persistence, and browser Olm text/media round-trips. The remote staging Cloudflare Worker/D1 has not been migrated or deployed.
 - Group conversations are not yet supported by the E2EE adapter. The prototype's E2EE send path is for direct one-to-one chats.
 - Voice/video calls are not real calls in this prototype and have no E2EE media/signaling implementation.
 - No key-transparency service or independent key verification channel; first-use trust is based on manual fingerprint comparison.
