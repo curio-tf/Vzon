@@ -74,11 +74,16 @@ export async function handleE2EE(request, env, {auth, canMessage=async()=>true, 
         if (existing.revoked_at) return fail(403,"DEVICE_REVOKED","device revoked");
         if (existing.ed25519!==b.ed25519 || existing.curve25519!==b.curve25519) return fail(409,"IDENTITY_MISMATCH","device identity keys cannot be replaced");
       } else {
-        const count = await DB.prepare("SELECT COUNT(*) AS n FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL").bind(me.userId).first();
-        if (count.n >= E2EE_LIMITS.devicesPerUser) return fail(429,"TOO_MANY_DEVICES","device limit reached");
+        // Enforce the per-account device cap in the INSERT itself. A separate
+        // COUNT followed by INSERT can be raced by two simultaneous device enrollments.
+        const inserted = await DB.prepare(`INSERT OR IGNORE INTO e2ee_devices
+          (user_id,device_id,ed25519,curve25519,identity_sig,created_at)
+          SELECT ?,?,?,?,?,? WHERE
+            (SELECT COUNT(*) FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL) < ?`)
+          .bind(me.userId,me.deviceId,b.ed25519,b.curve25519,b.identitySig,now(),me.userId,E2EE_LIMITS.devicesPerUser).run();
+        if (!inserted.meta?.changes) return fail(429,"TOO_MANY_DEVICES","device limit reached or device enrollment raced; retry");
       }
       const stmts = [];
-      if (!existing) stmts.push(DB.prepare("INSERT INTO e2ee_devices(user_id,device_id,ed25519,curve25519,identity_sig,created_at) VALUES(?,?,?,?,?,?)").bind(me.userId,me.deviceId,b.ed25519,b.curve25519,b.identitySig,now()));
       stmts.push(...keyStatements(DB,me,b.otks,b.fallback));
       await DB.batch(stmts);
       return response(200,{otkCount:await otkCount(DB,me)});
