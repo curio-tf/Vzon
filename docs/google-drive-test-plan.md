@@ -27,7 +27,9 @@ OAuth:
 Test file transfer:
 - `POST /api/conversations/:conversationId/media/google-drive-test?fileName=...` — authenticated conversation member with their own Drive connection uploads a file. Maximum 10 MiB.
 - `GET /api/media/:attachmentId` — any authenticated member of that conversation can download. The Worker uses the sender's Drive token; recipient does not need Drive.
+- `GET /api/integrations/google-drive/test-files` — lists the current user's active test uploads.
 - `POST /api/media/:attachmentId/delete` — only the sender/owner can delete the Drive file. Future downloads are blocked after successful deletion.
+- Settings displays the sender's active test uploads and exposes owner-only delete controls.
 
 The existing media upload path remains unchanged for users without Drive, with its 1 MiB limit. When Drive is connected and test integration is enabled, the current remote attachment sender uses the test Drive route. The receiver uses the existing media download path.
 
@@ -38,7 +40,7 @@ The existing media upload path remains unchanged for users without Drive, with i
 - Sender ownership checked for deletion.
 - OAuth state is random, hashed in D1, single-use and expires after ten minutes.
 - PKCE S256.
-- Access and refresh tokens encrypted at rest using AES-256-GCM.
+- Access and refresh tokens encrypted at rest using AES-256-GCM, with the V.ZON user ID bound as authenticated additional data.
 - Access tokens refreshed server-side and never returned to the browser.
 - File type allowlist and 10 MiB server-enforced upload cap.
 - Download responses are private and non-cacheable.
