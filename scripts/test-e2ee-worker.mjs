@@ -344,6 +344,9 @@ try {
 
   console.log("PASS: actual Worker + local D1 key publication, atomic prekey claims, identity-bound browser Olm text exchange, opaque message persistence, and AES-GCM attachment upload/download/decryption.");
 } finally {
+  await contextAlice?.close();
+  await contextBob?.close();
+  await browser?.close();
   worker.kill("SIGTERM");
   await delay(500);
 }
