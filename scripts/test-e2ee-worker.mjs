@@ -158,20 +158,34 @@ try {
   const emptyClaim = await api(alice, "/api/e2ee/bundle?userId=" + encodeURIComponent(bob.userId) + "&deviceId=" + encodeURIComponent(bob.deviceId));
   if (emptyClaim.body.devices?.[0]?.oneTimeKey !== null) throw new Error("A claimed prekey was returned a second time.");
 
-  // Use a separate device to test a full 100-key inventory and exact retry.
+  // Use a separate device to fill the 100-key inventory in two normal
+  // 50-key client batches, then retry the second batch at full capacity.
   const fullInventoryAccount = await registerAndLogin("e2eefull");
-  const fullBundle = keyBundle(60, Array.from({ length: 100 }, (_, index) => "full-otk-" + index));
-  const fullPublish = await api(fullInventoryAccount, "/api/e2ee/keys/publish", {
-    method: "POST", body: JSON.stringify(fullBundle)
+  const fullBundleFirst = keyBundle(60, Array.from({ length: 50 }, (_, index) => "full-otk-a-" + index));
+  const fullBundleSecond = {
+    ...fullBundleFirst,
+    oneTimeKeys: Array.from({ length: 50 }, (_, index) => ({
+      id: "full-otk-b-" + index,
+      key: fakeKey(200 + index),
+      signature: fakeKey(300 + index, 64)
+    }))
+  };
+  const fullPublishFirst = await api(fullInventoryAccount, "/api/e2ee/keys/publish", {
+    method: "POST", body: JSON.stringify(fullBundleFirst)
   });
-  if (!fullPublish.response.ok || fullPublish.body.stored !== 100) {
-    throw new Error("Could not fill the prekey inventory for the idempotency test: " + fullPublish.text);
+  const fullPublishSecond = await api(fullInventoryAccount, "/api/e2ee/keys/publish", {
+    method: "POST", body: JSON.stringify(fullBundleSecond)
+  });
+  if (!fullPublishFirst.response.ok || fullPublishFirst.body.stored !== 50 ||
+      !fullPublishSecond.response.ok || fullPublishSecond.body.stored !== 50) {
+    throw new Error("Could not fill the 100-key prekey inventory in two batches: " +
+      fullPublishFirst.text + " / " + fullPublishSecond.text + "\\n" + workerOutput);
   }
   const fullRetry = await api(fullInventoryAccount, "/api/e2ee/keys/publish", {
-    method: "POST", body: JSON.stringify(fullBundle)
+    method: "POST", body: JSON.stringify(fullBundleSecond)
   });
-  if (!fullRetry.response.ok || fullRetry.body.published !== 0 || fullRetry.body.stored !== 100) {
-    throw new Error("A duplicate prekey publication failed at full inventory: " + fullRetry.text);
+  if (!fullRetry.response.ok || fullRetry.body.published !== 0 || fullRetry.body.stored !== 50) {
+    throw new Error("A duplicate prekey publication failed at full inventory: " + fullRetry.text + "\\n" + workerOutput);
   }
 
   const changedIdentity = await api(bob, "/api/e2ee/keys/publish", {
