@@ -1,0 +1,2 @@
+Temporary trigger for the vzon-staging Cloudflare Workers Build connection check.
+No production deployment or database migration is authorized by this commit.
