@@ -853,7 +853,7 @@ async function ensureVzonE2EE(c){
 async function loadVzonE2EEHistory(c,conversationId,engine){
  const key=String(conversationId);
  const entries=await engine.history(conversationId);let changed=false;
- for(const item of entries){const content=item.content||{};if(!['text','reply'].includes(content.type))continue;if((c.messages||[]).some(m=>String(m.id)===String(item.id)))continue;c.messages.push({id:String(item.id),from:item.dir==='out'||item.dir==='sync'?'me':'them',type:'text',text:content.text||'',time:Number(item.ts)||Date.now(),remote:true,e2ee:true});changed=true;}
+ for(const item of entries){const content=item.content||{};if(!['text','reply'].includes(content.type))continue;if((c.messages||[]).some(m=>String(m.id)===String(item.id)))continue;c.messages.push({id:String(item.id),from:item.dir==='out'||item.dir==='sync'?'me':'them',type:'text',text:content.text||'',replyTo:content.type==='reply'?content.replyTo:null,time:Number(item.ts)||Date.now(),remote:true,e2ee:true});changed=true;}
  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));vzonE2EEHistoryLoaded.add(key);if(changed){save();if(String(current)===String(c.id))renderMessages();renderChats();}
 }
 function handleVzonE2EEEvent(event){
@@ -861,7 +861,7 @@ function handleVzonE2EEEvent(event){
   const c=state.contacts.find(item=>String(item.remoteConversationId)===String(event.conversationId));if(!c)return;
   const content=event.content||{};if(!['text','reply'].includes(content.type))return;
   if((c.messages||[]).some(m=>String(m.id)===String(event.id)))return;
-  c.messages.push({id:String(event.id),from:event.dir==='sync'?'me':'them',type:'text',text:content.text||'',time:Number(event.ts)||Date.now(),remote:true,e2ee:true});
+  c.messages.push({id:String(event.id),from:event.dir==='sync'?'me':'them',type:'text',text:content.text||'',replyTo:content.type==='reply'?content.replyTo:null,time:Number(event.ts)||Date.now(),remote:true,e2ee:true});
   c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderChats();if(String(current)===String(c.id))renderMessages();
  }else if(event.type==='security'){toast('Encrypted message held: an unapproved or changed device needs review in Chat → Encryption.');}
  else if(event.type==='undecryptable'){toast('An encrypted message could not be verified or decrypted. It was not displayed.');}
@@ -1347,7 +1347,7 @@ async function sendText(){
  if(isRemoteUserContact(c)){
   let e2eeContext=null;try{e2eeContext=await getE2EEConsent(c)}catch(error){console.warn('E2EE state check unavailable; server remains authoritative:',error.code||error.message)}
   if(e2eeContext?.status.state==='active'){
-   try{const runtime=await ensureVzonE2EE(c);const sent=await runtime.engine.sendMessage(e2eeContext.conversationId,e2eeContext.memberIds,{type:'text',text});const message={id:sent.clientMsgId,from:'me',type:'text',text,time:Date.now(),remote:true,e2ee:true,pending:sent.status!=='sent'};c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));input.value='';input.style.height='42px';replyTarget=null;updateReplyPreview();updateComposerAction();save();renderChats();if(current===c.id)renderMessages();if(sent.status==='queued')toast('Encrypted message queued. It will retry when the connection returns.');return;}
+   try{const runtime=await ensureVzonE2EE(c);const e2eeContent=replyTarget?.id?{type:'reply',replyTo:String(replyTarget.id),text}:{type:'text',text};const sent=await runtime.engine.sendMessage(e2eeContext.conversationId,e2eeContext.memberIds,e2eeContent);const message={id:sent.clientMsgId,from:'me',type:'text',text,replyTo:replyTarget?.id||null,time:Date.now(),remote:true,e2ee:true,pending:sent.status!=='sent'};c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));input.value='';input.style.height='42px';replyTarget=null;updateReplyPreview();updateComposerAction();save();renderChats();if(current===c.id)renderMessages();if(sent.status==='queued')toast('Encrypted message queued. It will retry when the connection returns.');return;}
    catch(error){toast('Encrypted send blocked: '+(error.code||error.message));return;}
   }
  }
