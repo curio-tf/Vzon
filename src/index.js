@@ -1360,7 +1360,7 @@ export default {
     if (url.pathname === "/ws") {
       return new Response("WebSocket relay is disabled. Use authenticated message APIs.", {
         status: 410,
-        headers: corsHeaders
+        headers: corsHeaders(request)
       });
     }
 
