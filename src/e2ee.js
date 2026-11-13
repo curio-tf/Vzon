@@ -6,6 +6,8 @@ const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const MAX_REQUEST = 8 * 1024 * 1024;
 const MAX_CIPHER = 72 * 1024; // base64 fits the migration's 96 KiB TEXT constraint
 const MAX_ENVELOPES = 64;
+const MAX_ATTACHMENT_BYTES = 1024 * 1024;
+const MAX_CONVERSATION_ATTACHMENTS = 50 * 1024 * 1024;
 const MAX_KEYS = 100;
 
 const response = (status, body) => Response.json(body, {
@@ -143,6 +145,47 @@ export async function handleE2EE(request, env, authenticate) {
       .bind(me.userId, me.deviceId).first();
     if (!self) return error(403, "DEVICE_NOT_REGISTERED");
     if (self.revoked_at) return error(403, "DEVICE_REVOKED");
+
+    const attachmentUpload = path.match(/^\\/conversations\\/([^/]+)\\/attachments$/);
+    if (attachmentUpload && request.method === "POST") {
+      const conversationId = decodeURIComponent(attachmentUpload[1]);
+      if (!ID.test(conversationId) || !(await activeConversation(DB, conversationId, me.userId)) ||
+          !(await member(DB, conversationId, me.userId))) return error(403, "E2EE_NOT_ACTIVE");
+      const body = await readJson(request, 1_500_000);
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+          typeof body.dataBase64 !== "string" || body.dataBase64.length > 1_400_000 ||
+          !B64.test(body.dataBase64)) return error(400, "BAD_ATTACHMENT");
+      let bytes;
+      try { bytes = decode(body.dataBase64); } catch { return error(400, "BAD_ATTACHMENT"); }
+      if (!bytes.length || bytes.length > MAX_ATTACHMENT_BYTES) return error(413, "ATTACHMENT_TOO_LARGE");
+      const total = await DB.prepare("SELECT COALESCE(SUM(byte_size),0) AS n FROM e2ee_attachments WHERE conversation_id=?")
+        .bind(conversationId).first();
+      if (Number(total?.n || 0) + bytes.length > MAX_CONVERSATION_ATTACHMENTS) return error(413, "CONVERSATION_ATTACHMENT_LIMIT");
+      const attachmentId = crypto.randomUUID();
+      await DB.prepare("INSERT INTO e2ee_attachments(id,conversation_id,owner_id,data_base64,byte_size) VALUES(?,?,?,?,?)")
+        .bind(attachmentId, conversationId, me.userId, body.dataBase64, bytes.length).run();
+      return response(201, { attachmentId, byteSize: bytes.length });
+    }
+
+    const attachmentDownload = path.match(/^\\/conversations\\/([^/]+)\\/attachments\\/([^/]+)$/);
+    if (attachmentDownload && request.method === "GET") {
+      const conversationId = decodeURIComponent(attachmentDownload[1]);
+      const attachmentId = decodeURIComponent(attachmentDownload[2]);
+      if (!ID.test(conversationId) || !ID.test(attachmentId) ||
+          !(await activeConversation(DB, conversationId, me.userId)) ||
+          !(await member(DB, conversationId, me.userId))) return error(404, "ATTACHMENT_NOT_FOUND");
+      const row = await DB.prepare("SELECT data_base64,byte_size FROM e2ee_attachments WHERE id=? AND conversation_id=?")
+        .bind(attachmentId, conversationId).first();
+      if (!row) return error(404, "ATTACHMENT_NOT_FOUND");
+      let bytes;
+      try { bytes = decode(row.data_base64); } catch { return error(500, "ATTACHMENT_CORRUPT"); }
+      if (bytes.length !== Number(row.byte_size)) return error(500, "ATTACHMENT_CORRUPT");
+      return new Response(bytes, { status: 200, headers: {
+        "Content-Type": "application/octet-stream",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff"
+      }});
+    }
 
     // Conversation opt-in is explicit: each current member must approve after
     // publishing a device identity. The final approval activates atomically.
