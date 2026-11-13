@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
-  "name": "vzon-staging",
+  "name": "vzon",
   "main": "src/index.js",
   "compatibility_date": "2026-11-09",
   "observability": {
@@ -13,8 +13,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "vzon-staging-db",
-      "database_id": "6243a77f-bf56-4b9c-b5a7-b7591f411e7f"
+      "database_name": "vzon-db",
+      "database_id": "e3deeef5-1bb1-4c44-8eb4-ad59da309410"
     }
   ],
   "durable_objects": {
@@ -25,12 +25,10 @@
       }
     ]
   },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": [
-        "ChatRoom"
-      ]
+  "exports": {
+    "ChatRoom": {
+      "type": "durable-object",
+      "storage": "sqlite"
     }
-  ]
+  }
 }
