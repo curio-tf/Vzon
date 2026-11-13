@@ -1,4 +1,4 @@
-import { VzonError } from './util.js';
+import { VzonError, b64 } from './util.js';
 export class HttpTransport {
   constructor({ baseUrl = '', prefix = '/api/e2ee', headers = async () => ({}), fetchImpl } = {}) {
     this.base = baseUrl.replace(/\/$/, '') + prefix;
@@ -28,4 +28,21 @@ export class HttpTransport {
   revokeDevice(deviceId) { return this._call('POST', '/devices/revoke', { deviceId }); }
   consent(conversationId, decision) { return this._call('POST', `/conversations/${encodeURIComponent(conversationId)}/consent`, { decision }); }
   consentStatus(conversationId) { return this._call('GET', `/conversations/${encodeURIComponent(conversationId)}/consent`); }
+  async uploadAttachment(conversationId, bytes) {
+    const result = await this._call('POST', `/conversations/${encodeURIComponent(conversationId)}/attachments`, { dataBase64: b64(bytes) });
+    return result.attachmentId;
+  }
+  async downloadAttachment(conversationId, attachmentId) {
+    let res;
+    try {
+      res = await this.fetch(this.base + `/conversations/${encodeURIComponent(conversationId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+        method: 'GET', headers: { ...(await this.headers()) }, credentials: 'same-origin', cache: 'no-store'
+      });
+    } catch (e) { throw new VzonError('NETWORK', `Cannot reach server: ${e.message}`); }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new VzonError(data.error || 'SERVER_ERROR', data.message || `HTTP ${res.status}`, { status: res.status });
+    }
+    return new Uint8Array(await res.arrayBuffer());
+  }
 }
