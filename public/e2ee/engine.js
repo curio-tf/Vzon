@@ -280,7 +280,7 @@ export class E2EEEngine {
         this.emit({ type: 'sent', clientMsgId: entry.clientMsgId, conversationId: entry.conversationId });
         return;
       } catch (e) {
-        if (e.code === 'STALE_DEVICES' && attempt === 0) continue; // device list changed: reconcile and retry once
+        if (['STALE_DEVICES', 'DEVICE_SET_INCOMPLETE', 'STALE_DEVICE'].includes(e.code) && attempt === 0) continue; // device list changed: reconcile and retry once
         if (e.code === 'DEVICE_REVOKED') this.emit({ type: 'device-revoked' });
         entry.attempts++; entry.status = 'retrying'; entry.lastError = e.code || e.message;
         await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, value: entry }]);
