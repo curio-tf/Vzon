@@ -146,7 +146,7 @@ export async function handleE2EE(request, env, authenticate) {
     if (!self) return error(403, "DEVICE_NOT_REGISTERED");
     if (self.revoked_at) return error(403, "DEVICE_REVOKED");
 
-    const attachmentUpload = path.match(/^\\/conversations\\/([^/]+)\\/attachments$/);
+    const attachmentUpload = path.match(/^\/conversations\/([^/]+)\/attachments$/);
     if (attachmentUpload && request.method === "POST") {
       const conversationId = decodeURIComponent(attachmentUpload[1]);
       if (!ID.test(conversationId) || !(await activeConversation(DB, conversationId, me.userId)) ||
@@ -167,7 +167,7 @@ export async function handleE2EE(request, env, authenticate) {
       return response(201, { attachmentId, byteSize: bytes.length });
     }
 
-    const attachmentDownload = path.match(/^\\/conversations\\/([^/]+)\\/attachments\\/([^/]+)$/);
+    const attachmentDownload = path.match(/^\/conversations\/([^/]+)\/attachments\/([^/]+)$/);
     if (attachmentDownload && request.method === "GET") {
       const conversationId = decodeURIComponent(attachmentDownload[1]);
       const attachmentId = decodeURIComponent(attachmentDownload[2]);
