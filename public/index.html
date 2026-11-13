@@ -1401,7 +1401,7 @@ async function sendText(){
   save();renderChats();if(current===c.id)renderMessages();
   if(!input.value.trim()){input.value=text;input.style.height='42px';updateComposerAction();}
   console.error('V.ZON text send failed:',error);
-  toast(error.message||'Message could not be sent.');
+  toast(String(error.message||'').includes('requires E2EE messaging')?'This chat is encrypted. Open Chat → Encryption to register this device before sending.':(error.message||'Message could not be sent.'));
  }
 }
 function updateReplyPreview(){let box=$('replyPreview');if(!box)return;box.hidden=!replyTarget;if(replyTarget){$('replyPreviewText').textContent=replyTarget.text||'Attachment';}if(typeof positionJumpLatest==='function')positionJumpLatest();}
