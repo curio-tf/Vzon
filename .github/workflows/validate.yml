@@ -26,3 +26,5 @@ jobs:
         run: node scripts/check.mjs
       - name: Smoke-test E2EE migrations and activation guards
         run: node --experimental-sqlite scripts/test-e2ee-migrations.mjs
+      - name: Test the browser Olm engine roundtrip
+        run: node scripts/test-e2ee-engine.mjs
