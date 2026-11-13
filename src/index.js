@@ -1,5 +1,6 @@
 
 import { DurableObject } from "cloudflare:workers";
+import { handleE2EE } from "./e2ee.js";
 
 // Release bundle marker: frontend receipt, presence, and adaptive chat-control updates.
 
@@ -153,6 +154,15 @@ export default {
         status: 204,
         headers: corsHeaders
       });
+    }
+
+    // E2EE relay is isolated from legacy message routes and uses the existing session/device auth.
+    if (url.pathname.startsWith("/api/e2ee/")) {
+      const e2eeResponse = await handleE2EE(request, env, async (req, runtime) => {
+        const session = await getAuthenticatedSession(req, runtime);
+        return session ? { userId: session.userId, deviceId: session.deviceId } : null;
+      });
+      if (e2eeResponse) return e2eeResponse;
     }
 
     // Minimal database health check; never disclose internal schema.
