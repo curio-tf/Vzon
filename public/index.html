@@ -832,6 +832,7 @@ function decodeRemoteText(value){if(typeof value!=='string'||!value.startsWith(R
 async function chatApi(path,options={}){if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');const headers={...(options.headers||{}),Authorization:'Bearer '+authToken};if(options.body)headers['Content-Type']='application/json';const response=await fetch(path,{...options,cache:'no-store',headers});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}return data}
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
 let vzonE2EERuntime=null,vzonE2EESyncBusy=false,vzonE2EESyncTimer=null;const vzonE2EEHistoryLoaded=new Set();
+function vzonE2EEPreferenceKey(){return 'vzon.e2ee.device:'+String(state.profile.id)+':'+String(state.account?.deviceId||'');}
 async function getE2EEContext(c){
  const conversationId=await ensureRemoteConversation(c);
  const data=await chatApi('/api/conversations');
@@ -871,7 +872,7 @@ async function getE2EEConsent(c){const context=await getE2EEContext(c);const sta
 async function openE2EEPanel(c){
  if(!isRemoteUserContact(c)){toast('End-to-end encryption is currently available for direct V.ZON chats.');return;}
  try{
-  const runtime=await ensureVzonE2EE(c);let status=await runtime.transport.consentStatus(runtime.conversationId);const devices=[];
+  const runtime=await ensureVzonE2EE(c);localStorage.setItem(vzonE2EEPreferenceKey(),'1');let status=await runtime.transport.consentStatus(runtime.conversationId);const devices=[];
   for(const userId of runtime.memberIds)devices.push({userId,list:await runtime.transport.listDevices(runtime.conversationId,userId)});
   const stateLabel=status.state==='active'?'Active — end-to-end encrypted':status.state==='pending'?'Waiting for every member to approve':'Not enabled';
   const rows=devices.map(group=>'<div class="card"><strong>'+esc(group.userId===String(state.profile.id)?'Your devices':(c.name||'Other member')+' devices')+'</strong>'+group.list.map(d=>{const own=group.userId===String(state.profile.id)&&d.deviceId===String(state.account?.deviceId);return '<div class="setting"><span><strong>Device '+esc(d.deviceId)+'</strong><small>Identity key: '+esc(d.curve25519)+'</small></span>'+(own?'<span class="badge">This device</span>':'<button class="secondary e2ee-approve-device" data-user="'+esc(group.userId)+'" data-device="'+esc(d.deviceId)+'">Approve</button>')+'</div>';}).join('')+'</div>').join('');
@@ -882,7 +883,7 @@ async function openE2EEPanel(c){
  }catch(error){toast('Encryption setup failed: '+(error.code||error.message));}
 }
 async function syncVzonE2EE(){
- if(!authToken||vzonE2EESyncBusy)return;vzonE2EESyncBusy=true;
+ if(!authToken||vzonE2EESyncBusy||!localStorage.getItem(vzonE2EEPreferenceKey()))return;vzonE2EESyncBusy=true;
  try{for(const c of state.contacts.filter(x=>isRemoteUserContact(x)&&x.remoteConversationId)){try{const context=await getE2EEContext(c);const status=await chatApi('/api/e2ee/conversations/'+encodeURIComponent(context.conversationId)+'/consent');if(status.state!=='active')continue;const runtime=await ensureVzonE2EE(c);await runtime.engine.pull();await runtime.engine.flushOutbox();await loadVzonE2EEHistory(c,context.conversationId,runtime.engine);}catch(error){if(error.status!==404&&error.code!=='CONVERSATION_NOT_FOUND')console.warn('E2EE sync deferred:',error.code||error.message);}}}
  finally{vzonE2EESyncBusy=false;}
 }
