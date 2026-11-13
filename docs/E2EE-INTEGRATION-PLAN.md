@@ -141,3 +141,7 @@ It defines:
 - A ciphertext body length constraint and sender-scoped idempotency key.
 
 **Not yet implemented:** activation/consent endpoints, relay routes, body-stream limits, atomic prekey claim endpoint, device publication and signature verification, E2EE client engine integration, legacy-route guards, and end-to-end tests. The migration has been committed to the feature branch only; it has not been applied to any database. It must be reviewed and validated against a disposable copy of the exact V.ZON schema before staging use.
+
+### Foundation schema smoke test
+
+The new table definitions, foreign-key targets, indexes, and trigger logic were exercised against SQLite with foreign-key enforcement enabled. Table/trigger creation passed; a valid envelope for an active conversation was accepted; an envelope targeting a different/nonexistent conversation was rejected by the database trigger. This is a focused schema/guard smoke test, not a full replay of the repository migration chain or a Worker integration test.
