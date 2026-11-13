@@ -132,6 +132,12 @@ async function getAuthenticatedSession(request, env) {
   return session;
 }
 
+async function isE2EEActiveConversation(DB, conversationId) {
+  return !!(await DB.prepare(
+    "SELECT 1 AS active FROM e2ee_conversations WHERE conversation_id = ? AND state = 'active' LIMIT 1"
+  ).bind(conversationId).first());
+}
+
 async function notifyConversationMessage(env, conversationId, senderId, messageId) {
   try {
     const room = env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(conversationId));
@@ -867,6 +873,7 @@ export default {
              WHERE sender_member.conversation_id = c.id
                AND sender_member.user_id = m.sender_id
            )
+             AND NOT EXISTS (SELECT 1 FROM e2ee_conversations ec WHERE ec.conversation_id = c.id AND ec.state = 'active')
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT ?`
         ).bind(session.userId, session.userId, limit).all();
@@ -886,6 +893,7 @@ export default {
         const conversationId = mediaUploadRoute[1];
         const membership = await env.DB.prepare("SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "This conversation requires the E2EE attachment route." }, 409);
         const length = Number(request.headers.get("Content-Length") || 0);
         if (length > 1500000) return json({ error: "Media upload exceeds the 1 MB limit." }, 413);
         let raw;
@@ -992,6 +1000,7 @@ export default {
         const conversationId = existing
           ? existing.id
           : await deterministicDirectConversationId(session.userId, peer.id);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "This conversation requires E2EE messaging." }, 409);
 
         const insertMessage = env.DB.prepare(
           `INSERT INTO messages
@@ -1063,7 +1072,9 @@ export default {
         const media = await env.DB.prepare(
           `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
            FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
-           WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
+           WHERE m.id = ? AND cm.user_id = ?
+             AND NOT EXISTS (SELECT 1 FROM e2ee_conversations ec WHERE ec.conversation_id = m.conversation_id AND ec.state = 'active')
+           LIMIT 1`
         ).bind(mediaDownloadRoute[1], session.userId).first();
         if (!media) return json({ error: "Media not found." }, 404);
         const encoded = String(media.dataBase64 || "");
@@ -1100,6 +1111,7 @@ export default {
           "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
         ).bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "Legacy receipts are disabled for E2EE conversations." }, 409);
         const body = await request.json();
         const status = body?.status;
         const messageIds = Array.isArray(body?.messageIds)
@@ -1146,6 +1158,7 @@ export default {
           "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
         ).bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "Legacy history is disabled for E2EE conversations." }, 409);
 
         const rawLimit = Number(url.searchParams.get("limit") || 50);
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
@@ -1228,6 +1241,7 @@ export default {
           "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
         ).bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "Legacy message sending is disabled for E2EE conversations." }, 409);
 
         const declaredLength = Number(request.headers.get("Content-Length") || 0);
         if (declaredLength > 140000) return json({ error: "Message is too large." }, 413);
