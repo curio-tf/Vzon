@@ -91,6 +91,17 @@ export class E2EEEngine {
     const sealed = await this.store.get('meta', `history:${conversationId}`);
     return sealed ? await this.store.unseal(sealed) : [];
   }
+  async clearConversation(conversationId) {
+    return this._lock(async () => {
+      const ops = [{ store: 'meta', key: `history:${conversationId}`, delete: true }];
+      for (const key of await this.store.keys('outbox')) {
+        const entry = await this.store.get('outbox', key);
+        if (entry?.conversationId === conversationId) ops.push({ store: 'outbox', key, delete: true });
+      }
+      await this.store.batch(ops);
+      return true;
+    });
+  }
 
   _signed(json, kind) {
     const ik = JSON.parse(this.account.identity_keys()); const out = {};
