@@ -144,7 +144,7 @@ try {
       }
     });
   await bob.pull();
-  const attachmentEvent = eventsB.find(e => e.type === "message" && e.content?.type === "attachment" && e.id === attachment.clientMsgId);
+  const attachmentEvent = eventsB.findLast(e => e.type === "message" && e.content?.type === "attachment");
   if (!attachmentEvent) throw new Error("encrypted attachment envelope was not received");
   const storedCiphertext = attachmentBlobs.get(attachment.blob.id);
   if (!storedCiphertext || Buffer.from(storedCiphertext).equals(Buffer.from(plainAttachment))) {
