@@ -1773,10 +1773,9 @@ function init(){installIcons();theme();document.documentElement.classList.toggle
 .presence-fade{animation:presenceFade .32s ease both}
 @keyframes presenceFade{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @keyframes typingLabelIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
-</style>
-
 /* Message status polish: native SVG clock + restrained receipt transitions. */
 .message-status .sending-clock{position:static;display:inline-block;width:14px;height:14px;flex:0 0 14px;box-sizing:content-box;border:0;border-radius:0;vertical-align:-2px;overflow:visible;opacity:1;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;fill:none;color:var(--muted)}
 .message-receipt.receipt-pop{animation:vzonReceiptPop .24s cubic-bezier(.2,.8,.25,1) both;transform-origin:center}
 @keyframes vzonReceiptPop{0%{opacity:.45;transform:scale(.72)}65%{opacity:1;transform:scale(1.16)}100%{opacity:1;transform:scale(1)}}
 :root.reduce-motion .message-receipt.receipt-pop{animation:none!important}
+</style>
