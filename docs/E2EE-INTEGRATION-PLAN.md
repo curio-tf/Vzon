@@ -125,3 +125,19 @@ Their identity keys, prekey formats, ciphertext/session formats, relay APIs, and
 **Recommended direction for the next engineering pass:** treat the supplied vodozemac prototype as the primary integration candidate because it already contains the full browser-side engine and a V.ZON-shaped relay, while keeping `e2ee-poc/` isolated as a separate experiment. This is not a security approval: the vodozemac integration still needs the relay blockers above fixed, its own tests rerun, code review, and physical iPad Safari ↔ Android Chrome testing. Do not ship either stack until the protocol choice and threat model are reviewed.
 
 No migration should be authored by copying the prototype SQL until the selected protocol's exact wire contract and the V.ZON conversation-mode boundary are finalized.
+
+## Additive database foundation committed
+
+An initial V.ZON-specific schema foundation now exists at `migrations/0005_e2ee_foundation.sql` (commit `c942d50`). It is additive and deliberately does not convert any current conversation or alter existing message rows.
+
+It defines:
+- A server-side per-conversation protocol/state record; absence means legacy.
+- E2EE identities bound to existing authenticated V.ZON device records.
+- Signed one-time and fallback prekeys.
+- Per-device ciphertext envelopes carrying the exact conversation ID.
+- Device-scoped inbox indexes and claim-rate tracking.
+- Database triggers that reject envelope insertion unless the exact conversation is active, both accounts are members, and both endpoint devices are not revoked.
+- A SQLite-enforced per-device queue cap to close the check-then-insert race.
+- A ciphertext body length constraint and sender-scoped idempotency key.
+
+**Not yet implemented:** activation/consent endpoints, relay routes, body-stream limits, atomic prekey claim endpoint, device publication and signature verification, E2EE client engine integration, legacy-route guards, and end-to-end tests. The migration has been committed to the feature branch only; it has not been applied to any database. It must be reviewed and validated against a disposable copy of the exact V.ZON schema before staging use.
