@@ -231,7 +231,8 @@ export class E2EEEngine {
       const { ciphertext, descriptor } = await encryptAttachment(bytes, meta, { maxBytes });
       const id = await upload(ciphertext);
       if (typeof id !== 'string' || !id) throw new VzonError('UPLOAD_FAILED', 'upload did not return a blob id; message not sent');
-      return this.sendMessage(conversationId, memberUserIds, { type: 'attachment', descriptor, blob: { id }, ...(caption ? { caption } : {}) });
+      const sent = await this.sendMessage(conversationId, memberUserIds, { type: 'attachment', descriptor, blob: { id }, ...(caption ? { caption } : {}) });
+      return { ...sent, descriptor, blob: { id } };
     })();
   }
   async downloadAttachment(content, download) { return decryptAttachment(await download(content.blob.id), content.descriptor); }
