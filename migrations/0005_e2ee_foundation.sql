@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS e2ee_conversations (
   )
 );
 
+-- Parent key required for the composite device ownership foreign key below.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_id_user ON devices(id, user_id);
+
 CREATE TABLE IF NOT EXISTS e2ee_devices (
   user_id TEXT NOT NULL,
   device_id TEXT NOT NULL,
