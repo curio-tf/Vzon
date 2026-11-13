@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - feature/secure-messaging
+      - feature/e2ee-integration
 
 permissions:
   contents: read
