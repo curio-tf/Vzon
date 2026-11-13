@@ -4,17 +4,24 @@ import { handleE2EE } from "./e2ee.js";
 
 // Release bundle marker: frontend receipt, presence, and adaptive chat-control updates.
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, Cache-Control, Pragma"
-};
+// The app and API are served from the same Worker origin. Do not grant arbitrary
+// websites cross-origin access to authenticated API responses.
+function corsHeaders(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== new URL(request.url).origin) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, Cache-Control, Pragma",
+    "Vary": "Origin"
+  };
+}
 
 function json(data, status = 200) {
   return Response.json(data, {
     status,
     headers: {
-      ...corsHeaders,
+      ...corsHeaders(request),
       "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
       "Pragma": "no-cache",
       "Expires": "0"
@@ -158,7 +165,7 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
-        headers: corsHeaders
+        headers: corsHeaders(request)
       });
     }
 
@@ -1086,7 +1093,7 @@ export default {
         return new Response(bytes, {
           status: 200,
           headers: {
-            ...corsHeaders,
+            ...corsHeaders(request),
             "Content-Type": String(media.mimeType || "application/octet-stream"),
             "Content-Disposition": "inline; filename=\"" + safeName + "\"",
             "X-Vzon-File-Name": encodeURIComponent(safeName),
