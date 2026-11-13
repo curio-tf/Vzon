@@ -58,6 +58,13 @@ const relayCheck = spawnSync(process.execPath, ["--check", "src/e2ee.js"], { enc
 if (relayCheck.status !== 0) fail("E2EE relay JavaScript syntax check failed:\n" + relayCheck.stderr);
 else if (!process.exitCode) console.log("E2EE relay JavaScript syntax: OK");
 
+const relayIntegration = spawnSync(process.execPath, ["--experimental-sqlite", "scripts/test-e2ee-relay.mjs"], { encoding: "utf8" });
+if (relayIntegration.status !== 0) {
+  fail("E2EE D1 relay integration test failed:\n" + relayIntegration.stderr + relayIntegration.stdout);
+} else if (!process.exitCode) {
+  console.log(relayIntegration.stdout.trim());
+}
+
 const e2eeCheck = spawnSync(
   process.execPath,
   ["--check", "e2ee-poc/quickstart.mjs"],
