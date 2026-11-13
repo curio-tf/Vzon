@@ -88,7 +88,7 @@ async function signedBundle(userId, deviceId, otkCount = 0) {
   } };
   return { ed25519, curve25519, identitySig, otks, fallback };
 }
-async function call(token, path, { method = "GET", body, protocol = "https:", origin } = {}) {
+async function call(token, path, { method = "GET", body, protocol = "https:", origin, raw = false } = {}) {
   const headers = new Headers();
   if (token) headers.set("Authorization", token);
   if (body !== undefined) headers.set("Content-Type", "application/json");
@@ -98,7 +98,7 @@ async function call(token, path, { method = "GET", body, protocol = "https:", or
   });
   const response = await handleE2EE(request, env, authenticate);
   assert.ok(response, "E2EE handler should claim its route");
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, body: raw ? new Uint8Array(await response.arrayBuffer()) : await response.json() };
 }
 async function publish(token, bundle) {
   return call(token, "/devices/publish", { method: "POST", body: bundle });
@@ -237,10 +237,10 @@ try {
     method: "POST", body: { dataBase64: b64(attachmentBytes) }
   });
   assert.equal(upload.status, 201);
-  const download = await call(bobToken, `/conversations/c1/attachments/${upload.body.attachmentId}`);
+  const download = await call(bobToken, `/conversations/c1/attachments/${upload.body.attachmentId}`, { raw: true });
   assert.equal(download.status, 200);
-  assert.deepEqual(unb64(download.body.dataBase64 || ""), new Uint8Array(),
-    "binary attachment downloads are returned as bytes, not JSON");
+  assert.deepEqual(download.body, attachmentBytes,
+    "downloaded ciphertext bytes must exactly match the uploaded bytes");
 
   const nonMemberDownload = await call(outsiderToken,
     `/conversations/c1/attachments/${upload.body.attachmentId}`);
