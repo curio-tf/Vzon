@@ -872,6 +872,19 @@ async function loadVzonE2EEAttachment(c,message,conversationId){
  }catch(error){message.mediaError='Encrypted attachment could not be decrypted.';console.warn('E2EE attachment download failed:',error)}
  finally{message.e2eeLoading=false;if(String(current)===String(c.id))renderMessages();}
 }
+function applyVzonE2EEReceipt(c,item){
+ const content=item.content||{},target=c.messages.find(m=>String(m.id)===String(content.target));if(!target)return false;
+ const stamp=new Date(Number(item.ts)||Date.now()).toISOString();target.deliveredAt=target.deliveredAt||stamp;if(content.status==='read')target.readAt=stamp;return true;
+}
+async function sendVzonE2EEReceipt(c,target,status){
+ try{const context=await getE2EEContext(c),runtime=await ensureVzonE2EE(c);await runtime.engine.sendMessage(context.conversationId,context.memberIds,{type:'receipt',target:String(target),status});}
+ catch(error){console.warn('E2EE receipt deferred:',error.code||error.message);}
+}
+async function markVzonE2EEChatRead(c){
+ if(!c||!c._e2eeActive)return;
+ const pending=(c.messages||[]).filter(m=>m.e2ee&&m.from==='them'&&!m.readAt);
+ for(const message of pending)await sendVzonE2EEReceipt(c,message.id,'read');
+}
 function applyVzonE2EEReaction(c,item){
  const content=item.content||{},target=c.messages.find(m=>String(m.id)===String(content.target));if(!target)return false;
  const from=item.dir==='out'||item.dir==='sync'?'me':'them',reactions=Array.isArray(target.reactions)?target.reactions.filter(r=>r.from!==from):[];
@@ -880,15 +893,16 @@ function applyVzonE2EEReaction(c,item){
 }
 async function loadVzonE2EEHistory(c,conversationId,engine){
  const key=String(conversationId),entries=await engine.history(conversationId);let changed=false;
- for(const item of entries){if(item.content?.type==='reaction'){changed=applyVzonE2EEReaction(c,item)||changed;continue;}const message=makeVzonE2EEMessage(item);if(!message||(c.messages||[]).some(m=>String(m.id)===String(message.id)))continue;c.messages.push(message);changed=true;if(message.e2eeAttachment)loadVzonE2EEAttachment(c,message,conversationId);}
+ for(const item of entries){if(item.content?.type==='reaction'){changed=applyVzonE2EEReaction(c,item)||changed;continue;}if(item.content?.type==='receipt'){changed=applyVzonE2EEReceipt(c,item)||changed;continue;}const message=makeVzonE2EEMessage(item);if(!message||(c.messages||[]).some(m=>String(m.id)===String(message.id)))continue;c.messages.push(message);changed=true;if(message.e2eeAttachment)loadVzonE2EEAttachment(c,message,conversationId);}
  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));vzonE2EEHistoryLoaded.add(key);if(changed){save();if(String(current)===String(c.id))renderMessages();renderChats();}
 }
 function handleVzonE2EEEvent(event){
  if(event.type==='message'){
   const c=state.contacts.find(item=>String(item.remoteConversationId)===String(event.conversationId));if(!c)return;
-  if(event.content?.type==='reaction'){if(applyVzonE2EEReaction(c,event)){save();renderChats();if(String(current)===String(c.id))renderMessages();}return;}const message=makeVzonE2EEMessage(event);if(!message||(c.messages||[]).some(m=>String(m.id)===String(message.id)))return;
+  if(event.content?.type==='reaction'){if(applyVzonE2EEReaction(c,event)){save();renderChats();if(String(current)===String(c.id))renderMessages();}return;}if(event.content?.type==='receipt'){if(applyVzonE2EEReceipt(c,event)){save();renderChats();if(String(current)===String(c.id))renderMessages();}return;}const message=makeVzonE2EEMessage(event);if(!message||(c.messages||[]).some(m=>String(m.id)===String(message.id)))return;
   c.messages.push(message);c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));save();renderChats();if(String(current)===String(c.id))renderMessages();
   if(message.e2eeAttachment)loadVzonE2EEAttachment(c,message,event.conversationId);
+  if(event.dir==='in')sendVzonE2EEReceipt(c,event.id,String(current)===String(c.id)?'read':'delivered');
  }else if(event.type==='security'){toast('Encrypted message held: an unapproved or changed device needs review in Chat → Encryption.');}
  else if(event.type==='undecryptable'){toast('An encrypted message could not be verified or decrypted. It was not displayed.');}
  else if(event.type==='device-revoked'){toast('This device has been revoked from encrypted messaging.');}
@@ -974,7 +988,7 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
  try{
   let conversationId=knownConversationId||await ensureRemoteConversation(c),data;
   try{data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
-  catch(error){if(error.status===409&&String(error.message||'').includes('Legacy history is disabled')){c._e2eeActive=true;return false}if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
+  catch(error){if(error.status===409&&String(error.message||'').includes('Legacy history is disabled')){c._e2eeActive=true;ensureVzonE2EE(c).then(runtime=>{localStorage.setItem(vzonE2EEPreferenceKey(),'1');return runtime.engine.pull()}).catch(e=>console.warn('E2EE device setup deferred:',e.code||e.message));return false}if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
   const remote=(Array.isArray(data.messages)?data.messages:[]).map(remoteMessageFromRow).filter(Boolean),reactionEvents=remote.filter(message=>message.type==='reaction');
   const byId=new Map((c.messages||[]).filter(message=>message.type!=='reaction').map(m=>[String(m.id),m]));let changed=false;
   for(const message of remote.filter(item=>item.type!=='reaction')){
@@ -1171,7 +1185,7 @@ let chatSyncTimer=null;
 let initialChatPositionFor=null;
 
 function startChatSync(){if(chatSyncTimer)clearInterval(chatSyncTimer);syncRemoteConversations();chatSyncTimer=setInterval(syncRemoteConversations,4000);if(vzonE2EESyncTimer)clearInterval(vzonE2EESyncTimer);syncVzonE2EE();vzonE2EESyncTimer=setInterval(syncVzonE2EE,6000)}
-function openChat(id){let c=state.contacts.find(x=>x.id===id);if(!c)return;if(String(current)!==String(id))closeTypingSocket();current=id;tab='chats';closeBackgroundTypingSocket(id);const desktop=isDesktopLayout();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',desktop&&s.id==='chatsScreen'));$('chatScreen').classList.add('active');$('desktopEmptyState')?.classList.add('hidden');document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.tab==='chats'));$('messages').scrollTop=0;initialChatPositionFor=String(id);$('chatAvatar').innerHTML=c.photo?`<img src="${c.photo}" alt="">`:avatarFallbackMarkup(c);$('chatAvatar').classList.toggle('no-photo',!c.photo);$('chatAvatar').classList.toggle('has-photo',!!c.photo);$('chatName').textContent=c.name;$('chatHandle').textContent=c.isGroup?'Group · '+(c.members?.length||0)+' members':'';setChatTypingHeader(false);renderChatPresence(c);$('voiceCallBtn').style.display=c.isGroup?'none':'grid';$('videoCallBtn').style.display=c.isGroup?'none':'grid';renderMessages();if(isRemoteUserContact(c)){refreshRemoteMessages(c,false).catch(error=>toast(error.message));ensureRemoteConversation(c).then(()=>connectTyping(c)).catch(error=>console.warn('V.ZON typing setup failed:',error))}}
+function openChat(id){let c=state.contacts.find(x=>x.id===id);if(!c)return;if(String(current)!==String(id))closeTypingSocket();current=id;tab='chats';closeBackgroundTypingSocket(id);const desktop=isDesktopLayout();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',desktop&&s.id==='chatsScreen'));$('chatScreen').classList.add('active');$('desktopEmptyState')?.classList.add('hidden');document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.tab==='chats'));$('messages').scrollTop=0;initialChatPositionFor=String(id);$('chatAvatar').innerHTML=c.photo?`<img src="${c.photo}" alt="">`:avatarFallbackMarkup(c);$('chatAvatar').classList.toggle('no-photo',!c.photo);$('chatAvatar').classList.toggle('has-photo',!!c.photo);$('chatName').textContent=c.name;$('chatHandle').textContent=c.isGroup?'Group · '+(c.members?.length||0)+' members':'';setChatTypingHeader(false);renderChatPresence(c);$('voiceCallBtn').style.display=c.isGroup?'none':'grid';$('videoCallBtn').style.display=c.isGroup?'none':'grid';renderMessages();if(c._e2eeActive)markVzonE2EEChatRead(c);if(isRemoteUserContact(c)){refreshRemoteMessages(c,false).catch(error=>toast(error.message));ensureRemoteConversation(c).then(()=>connectTyping(c)).catch(error=>console.warn('V.ZON typing setup failed:',error))}}
 function back(){closeTypingSocket();current=null;$('chatScreen').classList.remove('active');setTab('chats');for(const contact of state.contacts)connectBackgroundTyping(contact)}$('backChats').onclick=back;
 function formatMediaSize(bytes){const n=Number(bytes)||0;if(n<=0)return 'Size unavailable';return n<1024?(n+' B'):n<1048576?((n/1024).toFixed(1)+' KB'):((n/1048576).toFixed(2)+' MB')}function formatVoiceDuration(value){const raw=String(value||'');if(/^\d+(?:\.\d+)?s$/.test(raw)){const n=Math.max(0,Math.floor(parseFloat(raw)));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}return raw||'0:00'}
 function syncReceiptOnly(oldNode,nextNode){
