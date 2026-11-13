@@ -85,7 +85,8 @@ class FakeServer {
   }
 }
 
-const server = new FakeServer(), eventsA = [], eventsB = [], conversationId = "conversation-1";
+const server = new FakeServer(), eventsA = [], eventsB = [], conversationId = "conversation-1", attachmentBlobs = new Map();
+let attachmentSequence = 0;
 const alice = await E2EEEngine.create({
   wasm, store: new MemoryStore(), transport: server.transport("alice", "alice-phone"),
   userId: "alice", deviceId: "alice-phone", conversationId, onEvent: e => eventsA.push(e)
@@ -132,8 +133,29 @@ try {
   if (resumed.acked !== 1 || !eventsB.some(e => e.type === "message" && e.content.text === "must be held after identity signature corruption")) {
     throw new Error("held ciphertext did not decrypt after identity verification recovered");
   }
+  const plainAttachment = enc.encode("private attachment plaintext");
+  const attachment = await alice.sendAttachment(conversationId, ["alice", "bob"], plainAttachment,
+    { name: "private.txt", mime: "text/plain", kind: "document" }, {
+      maxBytes: 1024 * 1024,
+      upload: async ciphertext => {
+        const id = "blob-" + (++attachmentSequence);
+        attachmentBlobs.set(id, new Uint8Array(ciphertext));
+        return id;
+      }
+    });
+  await bob.pull();
+  const attachmentEvent = eventsB.find(e => e.type === "message" && e.content?.type === "attachment" && e.id === attachment.clientMsgId);
+  if (!attachmentEvent) throw new Error("encrypted attachment envelope was not received");
+  const storedCiphertext = attachmentBlobs.get(attachment.blob.id);
+  if (!storedCiphertext || Buffer.from(storedCiphertext).equals(Buffer.from(plainAttachment))) {
+    throw new Error("attachment blob was stored without client-side encryption");
+  }
+  const recovered = await bob.downloadAttachment(attachmentEvent.content, async id => attachmentBlobs.get(id));
+  if (dec.decode(recovered) !== "private attachment plaintext") throw new Error("attachment AES-GCM decryption failed");
+
   const history = await bob.history(conversationId);
-  if (!history.some(item => item.content?.text === "V.ZON encrypted round trip")) throw new Error("decrypted history was not persisted locally");
+  if (!history.some(item => item.content?.text === "V.ZON encrypted round trip") ||
+      !history.some(item => item.content?.type === "attachment")) throw new Error("decrypted history was not persisted locally");
   console.log("E2EE_ENGINE_ROUNDTRIP_OK");
 } finally {
   await alice.wipeLocal();
