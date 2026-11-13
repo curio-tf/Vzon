@@ -115,10 +115,13 @@ export async function handleE2EE(request, env, authenticate) {
   try {
     if (request.method === "POST" && path === "/devices/publish") {
       const body = await readJson(request, 1024 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "BAD_REQUEST");
       if (![body.ed25519, body.curve25519, body.identitySig].every(x => typeof x === "string" && B64.test(x))) return error(400, "BAD_KEYS");
-      if (decode(body.ed25519).length !== 32 || decode(body.curve25519).length !== 32 ||
-          decode(body.identitySig).length !== 64 ||
-          !(await verify(body.ed25519, identityMessage(me.userId, me.deviceId, body.curve25519, body.ed25519), body.identitySig))) return error(400, "BAD_IDENTITY_SIGNATURE");
+      try {
+        if (decode(body.ed25519).length !== 32 || decode(body.curve25519).length !== 32 ||
+            decode(body.identitySig).length !== 64 ||
+            !(await verify(body.ed25519, identityMessage(me.userId, me.deviceId, body.curve25519, body.ed25519), body.identitySig))) return error(400, "BAD_IDENTITY_SIGNATURE");
+      } catch { return error(400, "BAD_IDENTITY_SIGNATURE"); }
       if (!(await validKeyMap(body.otks || {}, "otk", me, body.curve25519, body.ed25519, MAX_KEYS)) ||
           !(await validKeyMap(body.fallback || {}, "fallback", me, body.curve25519, body.ed25519, 1))) return error(400, "BAD_PREKEY_SIGNATURE");
       const existing = await DB.prepare("SELECT ed25519,curve25519,revoked_at FROM e2ee_devices WHERE user_id=? AND device_id=?")
@@ -143,6 +146,7 @@ export async function handleE2EE(request, env, authenticate) {
 
     if (request.method === "POST" && path === "/devices/keys") {
       const body = await readJson(request, 1024 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "BAD_REQUEST");
       if (!(await validKeyMap(body.otks || {}, "otk", me, (await DB.prepare("SELECT curve25519 FROM e2ee_devices WHERE user_id=? AND device_id=?").bind(me.userId, me.deviceId).first()).curve25519,
         (await DB.prepare("SELECT ed25519 FROM e2ee_devices WHERE user_id=? AND device_id=?").bind(me.userId, me.deviceId).first()).ed25519, MAX_KEYS))) return error(400, "BAD_PREKEY_SIGNATURE");
       if (await keyCount(DB, me) + Object.keys(body.otks || {}).length > 200) return error(429, "PREKEY_LIMIT");
@@ -164,6 +168,7 @@ export async function handleE2EE(request, env, authenticate) {
 
     if (request.method === "POST" && path === "/keys/claim") {
       const body = await readJson(request, 16 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "BAD_REQUEST");
       if (!ID.test(body.conversationId || "") || !ID.test(body.userId || "") || !ID.test(body.deviceId || "")) return error(400, "BAD_REQUEST");
       if (!(await activeConversation(DB, body.conversationId, me.userId)) ||
           !(await member(DB, body.conversationId, body.userId))) return error(403, "FORBIDDEN");
@@ -192,6 +197,7 @@ export async function handleE2EE(request, env, authenticate) {
 
     if (request.method === "POST" && path === "/messages/send") {
       const body = await readJson(request);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "BAD_REQUEST");
       if (!ID.test(body.conversationId || "") || !ID.test(body.clientMsgId || "") ||
           !Array.isArray(body.envelopes) || !body.envelopes.length || body.envelopes.length > MAX_ENVELOPES) return error(400, "BAD_REQUEST");
       if (!(await activeConversation(DB, body.conversationId, me.userId))) return error(403, "E2EE_NOT_ACTIVE");
@@ -209,6 +215,7 @@ export async function handleE2EE(request, env, authenticate) {
       const members = await DB.prepare("SELECT user_id FROM conversation_members WHERE conversation_id=?").bind(body.conversationId).all();
       for (const row of members.results) {
         const devices = await liveDevices(DB, row.user_id);
+        if (!devices.length) return error(409, "MEMBER_HAS_NO_E2EE_DEVICE");
         for (const deviceId of devices) {
           if (row.user_id === me.userId && deviceId === me.deviceId) continue;
           if (!unique.has(row.user_id + ":" + deviceId)) return error(409, "DEVICE_SET_INCOMPLETE");
