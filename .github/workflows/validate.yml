@@ -24,3 +24,5 @@ jobs:
           node-version: 22
       - name: Validate worker and frontend JavaScript
         run: node scripts/check.mjs
+      - name: Smoke-test E2EE migrations and activation guards
+        run: node --experimental-sqlite scripts/test-e2ee-migrations.mjs
