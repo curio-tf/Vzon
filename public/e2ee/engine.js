@@ -378,12 +378,13 @@ export class E2EEEngine {
       const sync = m.fromUserId === this.userId;
       if (p.conv !== m.conversationId) return await this._permanent(m, 'conversation context mismatch', seen);
       seen.push(m.id);
-      const historyOp = await this._historyOp(m.conversationId, { id: m.id, dir: sync ? 'sync' : 'in', peer: sync ? p.conv : m.fromUserId, from: { userId: m.fromUserId, deviceId: m.fromDeviceId }, content, ts: p.ts });
+      const messageId = m.clientMsgId || m.id;
+      const historyOp = await this._historyOp(m.conversationId, { id: messageId, dir: sync ? 'sync' : 'in', peer: sync ? p.conv : m.fromUserId, from: { userId: m.fromUserId, deviceId: m.fromDeviceId }, content, ts: p.ts });
       const ops = [this._sessionOp(key, sessions), { store: 'meta', key: 'seen', value: seen.slice(-this.opt.seenKept) }, historyOp];
       if (accountChanged) ops.push(this._accountOp());
       if (newSid) ops.push({ store: 'meta', key: 'sids', value: [...((await this.store.get('meta', 'sids')) || []), newSid] }); // kept forever: this is the replay registry
       await this.store.batch(ops);
-      this.emit({ type: 'message', id: m.id, conversationId: m.conversationId, dir: sync ? 'sync' : 'in', peer: sync ? p.conv : m.fromUserId, from: { userId: m.fromUserId, deviceId: m.fromDeviceId }, content, ts: p.ts });
+      this.emit({ type: 'message', id: messageId, envelopeId: m.id, clientMsgId: messageId, conversationId: m.conversationId, dir: sync ? 'sync' : 'in', peer: sync ? p.conv : m.fromUserId, from: { userId: m.fromUserId, deviceId: m.fromDeviceId }, content, ts: p.ts });
       return { ack: true };
     } catch (e) {
       if (SECURITY.has(e.code)) { this.emit({ type: 'security', code: e.code, id: m.id }); return { ack: false }; }
