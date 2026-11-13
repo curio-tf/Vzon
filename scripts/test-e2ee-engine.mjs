@@ -156,6 +156,8 @@ try {
   const history = await bob.history(conversationId);
   if (!history.some(item => item.content?.text === "V.ZON encrypted round trip") ||
       !history.some(item => item.content?.type === "attachment")) throw new Error("decrypted history was not persisted locally");
+  await bob.clearConversation(conversationId);
+  if ((await bob.history(conversationId)).length) throw new Error("clearConversation did not erase sealed local history");
   console.log("E2EE_ENGINE_ROUNDTRIP_OK");
 } finally {
   await alice.wipeLocal();
