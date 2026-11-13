@@ -234,6 +234,7 @@ export class E2EEEngine {
       try { await this._sendEntry(entry); return { clientMsgId: entry.clientMsgId, status: 'sent' }; }
       catch (e) {
         if (transient(e)) return { clientMsgId: entry.clientMsgId, status: 'queued' };
+        await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, delete: true }]);
         e.clientMsgId = entry.clientMsgId; throw e;
       }
     });
