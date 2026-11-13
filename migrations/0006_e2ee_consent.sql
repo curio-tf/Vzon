@@ -27,6 +27,21 @@ BEGIN
   SELECT RAISE(ABORT, 'Suspend E2EE before changing conversation membership');
 END;
 
+-- Whole-conversation deletion must still cascade. Mark it pending before
+-- member rows are cascaded; direct member removal remains blocked while active.
+CREATE TRIGGER IF NOT EXISTS trg_e2ee_prepare_conversation_delete
+BEFORE DELETE ON conversations
+FOR EACH ROW
+WHEN EXISTS (
+  SELECT 1 FROM e2ee_conversations
+  WHERE conversation_id = OLD.id AND state = 'active'
+)
+BEGIN
+  UPDATE e2ee_conversations
+  SET state = 'pending', activated_at = NULL
+  WHERE conversation_id = OLD.id;
+END;
+
 CREATE TRIGGER IF NOT EXISTS trg_e2ee_block_active_member_delete
 BEFORE DELETE ON conversation_members
 FOR EACH ROW
