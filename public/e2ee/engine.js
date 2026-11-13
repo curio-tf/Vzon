@@ -29,7 +29,7 @@ export function validateContent(c) {
     default: throw new VzonError('BAD_CONTENT', `unknown content type "${c.type}"`);
   }
 }
-const transient = (e) => e.code === 'NETWORK' || (e.status && e.status >= 500);
+const transient = (e) => e.code === 'NETWORK' || e.code === 'LOCAL_STORAGE' || e.name === 'QuotaExceededError' || e.name === 'AbortError' || (e.status && e.status >= 500);
 // A malformed signature makes the WASM verifier throw; any failure to verify MUST count as "invalid", never as an unhandled error.
 const verifySig = (wasm, pub, msg, sig) => { try { return wasm.verify_ed25519(pub, msg, sig) === true; } catch { return false; } };
 const SECURITY = new Set(['NEW_DEVICE', 'KEY_CHANGED', 'BAD_SIGNATURE']);
@@ -291,7 +291,8 @@ export class E2EEEngine {
         await this.transport.send({ conversationId: entry.conversationId, clientMsgId: entry.clientMsgId, envelopes: entry.envelopes });
         const content = await this.store.unseal(entry.sealed);
         const historyOp = await this._historyOp(entry.conversationId, { id: entry.clientMsgId, dir: 'out', content, ts: entry.createdAt });
-        await this.store.batch([historyOp, { store: 'outbox', key: entry.clientMsgId, delete: true }]);
+        try { await this.store.batch([historyOp, { store: 'outbox', key: entry.clientMsgId, delete: true }]); }
+        catch (storageError) { throw new VzonError('LOCAL_STORAGE', 'The server accepted the encrypted message, but local encrypted history could not be saved. It remains queued for a safe retry.', { cause: storageError }); }
         this.emit({ type: 'sent', clientMsgId: entry.clientMsgId, conversationId: entry.conversationId });
         return;
       } catch (e) {
