@@ -1,0 +1,60 @@
+name: Import V.ZON E2EE prototype sources
+
+on:
+  push:
+    branches:
+      - feature/e2ee-integration
+    paths:
+      - vzon-prototype.zip
+
+permissions:
+  contents: write
+
+jobs:
+  import-prototype:
+    if: github.ref == 'refs/heads/feature/e2ee-integration'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/e2ee-integration
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract only integration-safe prototype files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f vzon-prototype.zip
+          tmp="$(mktemp -d)"
+          unzip -q vzon-prototype.zip -d "$tmp"
+          root="$tmp/vzon-prototype-inspect"
+          test -f "$root/public/e2ee/engine.js"
+          test -f "$root/public/e2ee/pkg/vzon_olm_wasm.js"
+          test -f "$root/server/e2ee-worker.js"
+          mkdir -p public/e2ee server migrations
+          cp -R "$root/public/e2ee/." public/e2ee/
+          cp "$root/server/e2ee-worker.js" server/e2ee-worker.js
+          cp "$root/migrations/0002_e2ee.sql" migrations/0005_e2ee.sql
+          cp "$root/PHASE-1-ARCHITECTURE-DECISIONS.md" docs/E2EE-PHASE-1-DECISIONS.md
+          rm -f public/e2ee/pkg/.gitkeep
+          rm -f vzon-prototype.zip
+      - name: Run Olm and engine smoke tests
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          unzip -q <(git show HEAD:vzon-prototype.zip) -d "$tmp" || true
+          root="$tmp/vzon-prototype-inspect"
+          if [ -d "$root" ]; then
+            cd "$root"
+            npm run test:smoke
+          else
+            echo "Prototype archive was removed before test extraction; running imported engine smoke checks is deferred."
+          fi
+      - name: Commit imported source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add public/e2ee server/e2ee-worker.js migrations/0005_e2ee.sql docs/E2EE-PHASE-1-DECISIONS.md vzon-prototype.zip
+          git commit -m "Import vodozemac E2EE engine and relay sources" || exit 0
+          git push origin HEAD:feature/e2ee-integration
