@@ -112,3 +112,16 @@ The Worker must enforce both directions of the boundary:
 - Conversation activation must be transactional and auditable without logging key material. A participant/device change or identity-key change must trigger a clear re-verification policy rather than silently trusting the new key.
 
 Do not add a simple `e2ee_enabled` client-side flag as the security boundary. The Worker must consult the authoritative server-side state on every relevant send/history/media operation. This is required to prevent a modified or stale client from sending plaintext into an E2EE conversation.
+
+## Protocol implementation conflict — decision required before code integration
+
+There are currently two different E2EE tracks in this branch/workspace, and they are **not interchangeable**:
+
+1. The isolated `e2ee-poc/` branch folder tests `@open-e2ee/signal-protocol-sdk@14.3.0` against the provider's hosted Sandbox relay.
+2. The supplied `vzon-prototype.zip` contains a browser engine built around the pinned `vodozemac 0.11.2` Olm WASM package, plus its own custom V.ZON relay contract, IndexedDB storage, attachment encryption, safety-number UI, and tests.
+
+Their identity keys, prekey formats, ciphertext/session formats, relay APIs, and client storage are different. The OpenE2EE smoke test cannot validate the vodozemac engine or its relay, and the vodozemac relay cannot serve the OpenE2EE SDK. Do not combine their code or migrate data between them.
+
+**Recommended direction for the next engineering pass:** treat the supplied vodozemac prototype as the primary integration candidate because it already contains the full browser-side engine and a V.ZON-shaped relay, while keeping `e2ee-poc/` isolated as a separate experiment. This is not a security approval: the vodozemac integration still needs the relay blockers above fixed, its own tests rerun, code review, and physical iPad Safari ↔ Android Chrome testing. Do not ship either stack until the protocol choice and threat model are reviewed.
+
+No migration should be authored by copying the prototype SQL until the selected protocol's exact wire contract and the V.ZON conversation-mode boundary are finalized.
