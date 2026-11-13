@@ -25,36 +25,37 @@ jobs:
           set -euo pipefail
           test -f vzon-prototype.zip
           tmp="$(mktemp -d)"
-          unzip -q vzon-prototype.zip -d "$tmp"
-          root="$tmp/vzon-prototype-inspect"
+          cp vzon-prototype.zip "$tmp/source.zip"
+          unzip -q "$tmp/source.zip" -d "$tmp/source"
+          root="$tmp/source"
           test -f "$root/public/e2ee/engine.js"
           test -f "$root/public/e2ee/pkg/vzon_olm_wasm.js"
           test -f "$root/server/e2ee-worker.js"
-          mkdir -p public/e2ee server migrations
+          mkdir -p public/e2ee server migrations docs
           cp -R "$root/public/e2ee/." public/e2ee/
           cp "$root/server/e2ee-worker.js" server/e2ee-worker.js
           cp "$root/migrations/0002_e2ee.sql" migrations/0005_e2ee.sql
           cp "$root/PHASE-1-ARCHITECTURE-DECISIONS.md" docs/E2EE-PHASE-1-DECISIONS.md
           rm -f public/e2ee/pkg/.gitkeep
-          rm -f vzon-prototype.zip
       - name: Run Olm and engine smoke tests
-        working-directory: .
         shell: bash
         run: |
           set -euo pipefail
+          cd "$(mktemp -d)"
+          # Re-extract the archive from the triggering commit so tests use the exact uploaded source.
+          git clone --depth 1 --branch feature/e2ee-integration "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" repo
+          cd repo
+          git checkout "${{ github.sha }}"
           tmp="$(mktemp -d)"
-          unzip -q <(git show HEAD:vzon-prototype.zip) -d "$tmp" || true
-          root="$tmp/vzon-prototype-inspect"
-          if [ -d "$root" ]; then
-            cd "$root"
-            npm run test:smoke
-          else
-            echo "Prototype archive was removed before test extraction; running imported engine smoke checks is deferred."
-          fi
+          git show "${{ github.sha }}:vzon-prototype.zip" > "$tmp/source.zip"
+          unzip -q "$tmp/source.zip" -d "$tmp/source"
+          cd "$tmp/source"
+          npm run test:smoke
       - name: Commit imported source files
         shell: bash
         run: |
           set -euo pipefail
+          rm -f vzon-prototype.zip
           git add public/e2ee server/e2ee-worker.js migrations/0005_e2ee.sql docs/E2EE-PHASE-1-DECISIONS.md vzon-prototype.zip
-          git commit -m "Import vodozemac E2EE engine and relay sources" || exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Import vodozemac E2EE engine and relay sources" || exit 0
           git push origin HEAD:feature/e2ee-integration
