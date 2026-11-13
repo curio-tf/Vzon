@@ -240,6 +240,7 @@ export class E2EEEngine {
     const targets = new Map(), blocked = [];
     for (const userId of entry.memberUserIds) {
       const devices = await this._syncDevices(userId, entry.conversationId);
+      if (userId !== this.userId && !devices.trusted.length) throw new VzonError('NO_DEVICES', `Conversation member ${userId} has no approved encrypted device`);
       blocked.push(...devices.blocked);
       for (const d of devices.trusted) {
         if (userId === this.userId && d.deviceId === this.deviceId) continue;
