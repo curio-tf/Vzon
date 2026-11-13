@@ -149,6 +149,11 @@ try {
     error => error.code === "ATTACHMENT_TOO_LARGE",
     "default client attachment limit must match the relay's 1 MiB plaintext cap"
   );
+  await assert.rejects(
+    () => encryptAttachment(new Uint8Array(1024 * 1024 + 1), { name: "override-too-large.bin", mime: "application/octet-stream", kind: "document" }, { maxBytes: 100 * 1024 * 1024 }),
+    error => error.code === "ATTACHMENT_TOO_LARGE",
+    "caller overrides must not raise the relay's hard attachment limit"
+  );
   const plainAttachment = enc.encode("private attachment plaintext");
   const attachment = await alice.sendAttachment(conversationId, ["alice", "bob"], plainAttachment,
     { name: "private.txt", mime: "text/plain", kind: "document" }, {
