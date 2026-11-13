@@ -261,8 +261,13 @@ export async function handleE2EE(request, env, authenticate) {
       }
       if (!key) {
         kind = "fallback";
+        // Fallback keys are reusable, but claims are still rate-limited to prevent
+        // an authenticated member from hammering a device's fallback endpoint.
+        if (claimed.n >= 20) return error(429, "PREKEY_CLAIM_LIMIT");
         key = await DB.prepare("SELECT key_id,key,sig FROM e2ee_fallback WHERE user_id=? AND device_id=?")
           .bind(body.userId, body.deviceId).first();
+        if (key) await DB.prepare("INSERT INTO e2ee_claims(claimer_user,target_user,target_device) VALUES(?,?,?)")
+          .bind(me.userId, body.userId, body.deviceId).run();
       }
       if (!key) return error(409, "NO_PREKEYS");
       return response(200, { kind, key: { id: key.key_id, key: key.key, sig: key.sig }, ed25519: target.ed25519, curve25519: target.curve25519 });
@@ -300,12 +305,25 @@ export async function handleE2EE(request, env, authenticate) {
           .bind(envelope.toUserId, envelope.toDeviceId).first();
         if (!live) return error(409, "STALE_DEVICE");
       }
+      // A retry with the same client message ID is idempotent only when every
+      // recipient envelope is byte-for-byte identical. Never silently accept a
+      // conflicting replay under the unique idempotency key.
+      for (const envelope of parsed) {
+        const prior = await DB.prepare(`SELECT conversation_id,message_type,body FROM e2ee_envelopes
+          WHERE from_user=? AND from_device=? AND client_msg_id=? AND to_user=? AND to_device=?`)
+          .bind(me.userId, me.deviceId, body.clientMsgId, envelope.toUserId, envelope.toDeviceId).first();
+        if (prior && (prior.conversation_id !== body.conversationId ||
+            prior.message_type !== envelope.type || prior.body !== envelope.body)) {
+          return error(409, "CLIENT_MESSAGE_ID_CONFLICT");
+        }
+      }
       const statements = parsed.map(envelope => DB.prepare(`INSERT OR IGNORE INTO e2ee_envelopes
         (id,conversation_id,from_user,from_device,to_user,to_device,client_msg_id,message_type,body)
         VALUES(?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), body.conversationId, me.userId, me.deviceId,
           envelope.toUserId, envelope.toDeviceId, body.clientMsgId, envelope.type, envelope.body));
-      await DB.batch(statements);
-      return response(200, { accepted: parsed.length });
+      const results = await DB.batch(statements);
+      const accepted = results.reduce((sum, result) => sum + Number(result?.meta?.changes || 0), 0);
+      return response(200, { accepted, duplicate: accepted === 0 });
     }
 
     if (request.method === "GET" && path === "/messages/pending") {
@@ -339,7 +357,8 @@ export async function handleE2EE(request, env, authenticate) {
         DB.prepare("UPDATE e2ee_devices SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND device_id=? AND revoked_at IS NULL").bind(me.userId, body.deviceId),
         DB.prepare("DELETE FROM e2ee_otks WHERE user_id=? AND device_id=?").bind(me.userId, body.deviceId),
         DB.prepare("DELETE FROM e2ee_fallback WHERE user_id=? AND device_id=?").bind(me.userId, body.deviceId),
-        DB.prepare("DELETE FROM e2ee_envelopes WHERE to_user=? AND to_device=?").bind(me.userId, body.deviceId)
+        DB.prepare("DELETE FROM e2ee_envelopes WHERE (to_user=? AND to_device=?) OR (from_user=? AND from_device=?)")
+          .bind(me.userId, body.deviceId, me.userId, body.deviceId)
       ]);
       return response(200, { ok: true });
     }
