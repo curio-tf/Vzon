@@ -43,6 +43,13 @@ assert.equal(get("SELECT state FROM e2ee_conversations WHERE conversation_id='c1
 run(`INSERT INTO e2ee_envelopes(id,conversation_id,from_user,from_device,to_user,to_device,client_msg_id,message_type,body)
   VALUES('m1','c1','u1','d1','u2','d2','client-1',0,'ciphertext')`);
 assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_envelopes").n, 1);
+run("INSERT INTO e2ee_attachments(id,conversation_id,owner_id,data_base64,byte_size) VALUES('a1','c1','u1','Y2lwaGVydGV4dA==',10)");
+assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_attachments WHERE conversation_id='c1'").n, 1,
+  "active members may store opaque ciphertext attachments");
+assert.throws(() => run("INSERT INTO e2ee_attachments(id,conversation_id,owner_id,data_base64,byte_size) VALUES('a2','legacy','u1','YQ==',1)"),
+  /E2EE attachment authorization failed/);
+assert.throws(() => run("INSERT INTO e2ee_attachments(id,conversation_id,owner_id,data_base64,byte_size) VALUES('a3','c1','u1','YQ==',1048593)"),
+  /CHECK constraint failed/);
 assert.throws(() => run("INSERT INTO conversation_members(conversation_id,user_id) VALUES('c1','u3')"),
   /Suspend E2EE/);
 assert.throws(() => run("DELETE FROM conversation_members WHERE conversation_id='c1' AND user_id='u2'"),
@@ -52,5 +59,7 @@ assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_conversations WHERE conversatio
 run("DELETE FROM conversations WHERE id='c1'");
 assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_conversations WHERE conversation_id='c1'").n, 0,
   "conversation deletion must cascade cleanly");
+assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_attachments WHERE conversation_id='c1'").n, 0,
+  "encrypted attachment blobs must cascade with conversation deletion");
 db.close();
 console.log("E2EE migration smoke test passed.");
