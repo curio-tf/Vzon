@@ -39,6 +39,10 @@ for (let index = 0; index < scriptTags.length; index += 1) {
 if (checked === 0) fail("No inline JavaScript blocks were found to validate.");
 else if (!process.exitCode) console.log("Frontend inline JavaScript syntax: OK (" + checked + " blocks)");
 
+const relayCheck = spawnSync(process.execPath, ["--check", "src/e2ee.js"], { encoding: "utf8" });
+if (relayCheck.status !== 0) fail("E2EE relay JavaScript syntax check failed:\n" + relayCheck.stderr);
+else if (!process.exitCode) console.log("E2EE relay JavaScript syntax: OK");
+
 const e2eeCheck = spawnSync(
   process.execPath,
   ["--check", "e2ee-poc/quickstart.mjs"],
