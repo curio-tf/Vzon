@@ -21,7 +21,6 @@ function json(data, status = 200) {
   return Response.json(data, {
     status,
     headers: {
-      ...corsHeaders(request),
       "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
       "Pragma": "no-cache",
       "Expires": "0"
