@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 const db = new DatabaseSync(":memory:");
 db.exec("PRAGMA foreign_keys = ON");
 const migrationDir = join(process.cwd(), "migrations");
-for (const file of readdirSync(migrationDir).filter((name) => /^\\d+.*\\.sql$/.test(name)).sort()) {
+for (const file of readdirSync(migrationDir).filter((name) => /^\d+.*\.sql$/.test(name)).sort()) {
   db.exec(readFileSync(join(migrationDir, file), "utf8"));
 }
 
