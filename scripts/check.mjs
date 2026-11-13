@@ -39,6 +39,21 @@ for (let index = 0; index < scriptTags.length; index += 1) {
 if (checked === 0) fail("No inline JavaScript blocks were found to validate.");
 else if (!process.exitCode) console.log("Frontend inline JavaScript syntax: OK (" + checked + " blocks)");
 
+for (const file of [
+  "public/e2ee/util.js",
+  "public/e2ee/safety.js",
+  "public/e2ee/attachments.js",
+  "public/e2ee/idb-store.js",
+  "public/e2ee/transport-http.js",
+  "public/e2ee/engine.js",
+  "public/e2ee/app-bridge.js",
+  "public/e2ee/pkg/vzon_olm_wasm.js"
+]) {
+  const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
+  if (result.status !== 0) fail("E2EE browser module syntax check failed (" + file + "):\\n" + result.stderr);
+  else if (!process.exitCode) console.log("E2EE browser module syntax: OK (" + file + ")");
+}
+
 const relayCheck = spawnSync(process.execPath, ["--check", "src/e2ee.js"], { encoding: "utf8" });
 if (relayCheck.status !== 0) fail("E2EE relay JavaScript syntax check failed:\n" + relayCheck.stderr);
 else if (!process.exitCode) console.log("E2EE relay JavaScript syntax: OK");
