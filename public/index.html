@@ -877,7 +877,7 @@ function applyVzonE2EEReceipt(c,item){
  const stamp=new Date(Number(item.ts)||Date.now()).toISOString();target.deliveredAt=target.deliveredAt||stamp;if(content.status==='read')target.readAt=stamp;return true;
 }
 async function sendVzonE2EEReceipt(c,target,status){
- try{const context=await getE2EEContext(c),runtime=await ensureVzonE2EE(c);await runtime.engine.sendMessage(context.conversationId,context.memberIds,{type:'receipt',target:String(target),status});}
+ try{const context=await getE2EEContext(c),runtime=await ensureVzonE2EE(c);await runtime.engine.sendMessage(context.conversationId,context.memberIds,{type:'receipt',target:String(target),status});applyVzonE2EEReceipt(c,{content:{target:String(target),status},dir:'out',ts:Date.now()});save();if(String(current)===String(c.id))renderMessages();}
  catch(error){console.warn('E2EE receipt deferred:',error.code||error.message);}
 }
 async function markVzonE2EEChatRead(c){
@@ -891,8 +891,8 @@ function applyVzonE2EEReaction(c,item){
  if(content.emoji!==null&&content.emoji!==undefined)reactions.push({emoji:String(content.emoji),from});
  target.reactions=reactions;delete target.reaction;return true;
 }
-async function loadVzonE2EEHistory(c,conversationId,engine){
- const key=String(conversationId),entries=await engine.history(conversationId);let changed=false;
+async function loadVzonE2EEHistory(c,conversationId,engine,force=false){
+ const key=String(conversationId);if(!force&&vzonE2EEHistoryLoaded.has(key))return;const entries=await engine.history(conversationId);let changed=false;
  for(const item of entries){if(item.content?.type==='reaction'){changed=applyVzonE2EEReaction(c,item)||changed;continue;}if(item.content?.type==='receipt'){changed=applyVzonE2EEReceipt(c,item)||changed;continue;}const message=makeVzonE2EEMessage(item);if(!message||(c.messages||[]).some(m=>String(m.id)===String(message.id)))continue;c.messages.push(message);changed=true;if(message.e2eeAttachment)loadVzonE2EEAttachment(c,message,conversationId);}
  c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));vzonE2EEHistoryLoaded.add(key);if(changed){save();if(String(current)===String(c.id))renderMessages();renderChats();}
 }
@@ -924,7 +924,7 @@ async function openE2EEPanel(c){
 }
 async function syncVzonE2EE(){
  if(!authToken||vzonE2EESyncBusy||!localStorage.getItem(vzonE2EEPreferenceKey()))return;vzonE2EESyncBusy=true;
- try{for(const c of state.contacts.filter(x=>isRemoteUserContact(x)&&x.remoteConversationId)){try{const context=await getE2EEContext(c);const status=await chatApi('/api/e2ee/conversations/'+encodeURIComponent(context.conversationId)+'/consent');c._e2eeActive=status.state==='active';if(status.state!=='active')continue;const runtime=await ensureVzonE2EE(c);await runtime.engine.pull();await runtime.engine.flushOutbox();await loadVzonE2EEHistory(c,context.conversationId,runtime.engine);}catch(error){if(error.status!==404&&error.code!=='CONVERSATION_NOT_FOUND')console.warn('E2EE sync deferred:',error.code||error.message);}}}
+ try{for(const c of state.contacts.filter(x=>isRemoteUserContact(x)&&x.remoteConversationId)){try{const context=await getE2EEContext(c);const status=await chatApi('/api/e2ee/conversations/'+encodeURIComponent(context.conversationId)+'/consent');c._e2eeActive=status.state==='active';if(status.state!=='active')continue;const runtime=await ensureVzonE2EE(c);await runtime.engine.pull();await runtime.engine.flushOutbox();await loadVzonE2EEHistory(c,context.conversationId,runtime.engine,true);}catch(error){if(error.status!==404&&error.code!=='CONVERSATION_NOT_FOUND')console.warn('E2EE sync deferred:',error.code||error.message);}}}
  finally{vzonE2EESyncBusy=false;}
 }
 function remoteMessageFromRow(row){const stored=typeof row.encryptedContent==='string'?row.encryptedContent:'';const decoded=decodeRemoteText(stored)??(stored.startsWith('vzon-media-v1:')?stored:null);if(decoded===null)return null;let created=String(row.createdAt||'');if(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(created))created=created.replace(' ','T')+'Z';let stamp=Date.parse(created);if(!Number.isFinite(stamp))stamp=Date.now();const base={id:String(row.id),clientMessageId:row.clientMessageId,from:String(row.senderId)===String(state.profile.id)?'me':'them',time:stamp,remote:true,deliveredAt:row.deliveredAt||null,readAt:row.readAt||null};if(decoded.startsWith('vzon-media-v1:')){try{const meta=JSON.parse(decoded.slice(14));const mime=String(meta.mime||'application/octet-stream').toLowerCase();let type=meta.type||row.contentType;if(type==='photo'||(type==='file'&&mime.startsWith('image/')))type='image';if(type==='audio'||(type==='file'&&mime.startsWith('audio/')))type='voice';return {...base,type,mediaId:meta.mediaId,name:meta.name||'Attachment',mime,size:Number(meta.size)||0,duration:meta.duration||'',url:''}}catch{return null}}if(decoded.startsWith('vzon-sticker-v1:')){try{const meta=JSON.parse(decoded.slice(16));return {...base,type:'sticker',text:String(meta.emoji||''),stickerUrl:''}}catch{return null}}if(decoded.startsWith('vzon-reaction-v1:')){try{const meta=JSON.parse(decoded.slice(17));return {...base,type:'reaction',targetMessageId:String(meta.targetMessageId||''),emoji:meta.emoji?String(meta.emoji):null}}catch{return null}}return {...base,type:'text',text:decoded}}
