@@ -78,6 +78,18 @@ export class E2EEEngine {
     } else await this._publishFresh();
   }
   _accountOp() { return { store: 'account', key: 'self', value: this.account.pickle(this.pickleKey) }; }
+  async _historyOp(conversationId, message) {
+    const key = `history:${conversationId}`;
+    const sealed = await this.store.get('meta', key);
+    const history = sealed ? await this.store.unseal(sealed) : [];
+    if (!history.some((item) => item.id === message.id)) history.push(message);
+    return { store: 'meta', key, value: await this.store.seal(history.slice(-500)) };
+  }
+  async history(conversationId) {
+    const sealed = await this.store.get('meta', `history:${conversationId}`);
+    return sealed ? await this.store.unseal(sealed) : [];
+  }
+
   _signed(json, kind) {
     const ik = JSON.parse(this.account.identity_keys()); const out = {};
     for (const [id, key] of Object.entries(JSON.parse(json))) {
@@ -205,7 +217,7 @@ export class E2EEEngine {
       if (typeof conversationId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(conversationId) || !Array.isArray(memberUserIds) || !memberUserIds.includes(this.userId) || !memberUserIds.every(id => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id))) throw new VzonError('BAD_CONVERSATION', 'conversation ID and complete member list are required');
       validateContent(content);
       const entry = { clientMsgId: uuid(), conversationId, memberUserIds: [...new Set(memberUserIds)], sealed: await this.store.seal(content), envelopes: [], createdAt: Date.now(), attempts: 0, status: 'pending', lastError: null };
-      await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, value: entry }]);
+      await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, value: entry }, await this._historyOp(conversationId, { id: entry.clientMsgId, dir: 'out', content, ts: entry.createdAt })]);
       try { await this._sendEntry(entry); return { clientMsgId: entry.clientMsgId, status: 'sent' }; }
       catch (e) {
         if (transient(e)) return { clientMsgId: entry.clientMsgId, status: 'queued' };
@@ -346,7 +358,8 @@ export class E2EEEngine {
       const sync = m.fromUserId === this.userId;
       if (p.conv !== m.conversationId) return await this._permanent(m, 'conversation context mismatch', seen);
       seen.push(m.id);
-      const ops = [this._sessionOp(key, sessions), { store: 'meta', key: 'seen', value: seen.slice(-this.opt.seenKept) }];
+      const historyOp = await this._historyOp(m.conversationId, { id: m.id, dir: sync ? 'sync' : 'in', peer: sync ? p.conv : m.fromUserId, from: { userId: m.fromUserId, deviceId: m.fromDeviceId }, content, ts: p.ts });
+      const ops = [this._sessionOp(key, sessions), { store: 'meta', key: 'seen', value: seen.slice(-this.opt.seenKept) }, historyOp];
       if (accountChanged) ops.push(this._accountOp());
       if (newSid) ops.push({ store: 'meta', key: 'sids', value: [...((await this.store.get('meta', 'sids')) || []), newSid] }); // kept forever: this is the replay registry
       await this.store.batch(ops);
