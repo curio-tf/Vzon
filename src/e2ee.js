@@ -237,8 +237,12 @@ export async function handleE2EE(request, env, authenticate) {
 
     if (request.method === "GET" && path === "/messages/pending") {
       const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit")) || 100, 200));
-      const result = await DB.prepare(`SELECT id,conversation_id,from_user,from_device,message_type,body,created_at
-        FROM e2ee_envelopes WHERE to_user=? AND to_device=? ORDER BY created_at,id LIMIT ?`)
+      const result = await DB.prepare(`SELECT e.id,e.conversation_id,e.from_user,e.from_device,e.message_type,e.body,e.created_at
+        FROM e2ee_envelopes e
+        JOIN e2ee_conversations ec ON ec.conversation_id=e.conversation_id AND ec.state='active'
+        JOIN conversation_members recipient ON recipient.conversation_id=e.conversation_id AND recipient.user_id=e.to_user
+        JOIN conversation_members sender ON sender.conversation_id=e.conversation_id AND sender.user_id=e.from_user
+        WHERE e.to_user=? AND e.to_device=? ORDER BY e.created_at,e.id LIMIT ?`)
         .bind(me.userId, me.deviceId, limit).all();
       return response(200, { messages: result.results.map(row => ({
         id: row.id, conversationId: row.conversation_id, fromUserId: row.from_user,
@@ -248,6 +252,7 @@ export async function handleE2EE(request, env, authenticate) {
 
     if (request.method === "POST" && path === "/messages/ack") {
       const body = await readJson(request, 64 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "BAD_ACK");
       if (!Array.isArray(body.ids) || body.ids.length > 200 || !body.ids.every(id => typeof id === "string" && ID.test(id))) return error(400, "BAD_ACK");
       if (body.ids.length) await DB.batch(body.ids.map(id => DB.prepare("DELETE FROM e2ee_envelopes WHERE id=? AND to_user=? AND to_device=?").bind(id, me.userId, me.deviceId)));
       return response(200, { ok: true });
@@ -255,6 +260,7 @@ export async function handleE2EE(request, env, authenticate) {
 
     if (request.method === "POST" && path === "/devices/revoke") {
       const body = await readJson(request, 16 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "BAD_DEVICE");
       if (!ID.test(body.deviceId || "") || body.deviceId === me.deviceId) return error(400, "BAD_DEVICE");
       await DB.batch([
         DB.prepare("UPDATE e2ee_devices SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND device_id=? AND revoked_at IS NULL").bind(me.userId, body.deviceId),
