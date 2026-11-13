@@ -85,3 +85,14 @@ A static review of the prototype's `server/e2ee-worker.js` found issues that mus
 - **Error behavior:** preserve the prototype's non-disclosure of internal errors, but add structured server-side logging with request correlation IDs and no keys/ciphertext/plaintext in logs.
 
 These are implementation blockers, not cosmetic follow-ups. The prototype's existing Chromium test results do not cover these concurrency and authorization properties. No relay code has been added to the live V.ZON Worker as part of this review.
+
+## Additional relay authorization findings (2026-11-13)
+
+A deeper read of the prototype send path found an authorization gap beyond the generic shared-conversation check:
+
+- **Send requests are not scoped to a conversation.** The prototype's `canMessage(senderUserId, recipientUserId)` check only establishes that two accounts share *some* conversation. The envelope has no `conversationId`, so it cannot prove that this particular send belongs to the conversation the sender intended. A client could potentially use a different shared conversation as authorization to address a peer outside the intended thread.
+- **Required correction:** every send request and stored envelope must carry the exact `conversationId`. Before accepting any envelope, the Worker must verify that both sender and recipient are active members of that same conversation, using parameterized D1 queries. The client must bind the conversation ID from the currently open V.ZON thread; the server must not trust a client-supplied ID without checking both memberships. Group conversations must validate all recipient accounts against that same conversation.
+- **Idempotency key should include the sender account.** The prototype unique constraint uses `(from_device, client_msg_id, to_user, to_device)`. Device IDs are currently UUIDs in V.ZON, but the schema does not declare them globally unique across all users. Use `(from_user, from_device, client_msg_id, to_user, to_device)` or an equivalent globally unique sender-device key.
+- **Acknowledgement and pending delivery must remain device-scoped.** The current recipient-side `to_user + to_device` predicate is the right boundary; preserve it in every future inbox deletion or retry operation.
+
+This is a security blocker: do not import the prototype relay unchanged. The migration and client transport must be designed around exact conversation-scoped authorization, not a user-pair-only policy.
