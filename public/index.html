@@ -894,7 +894,7 @@ function applyVzonE2EEReaction(c,item){
 async function loadVzonE2EEHistory(c,conversationId,engine,force=false){
  const key=String(conversationId);if(!force&&vzonE2EEHistoryLoaded.has(key))return;const entries=await engine.history(conversationId);let changed=false;
  for(const item of entries){if(item.content?.type==='reaction'){changed=applyVzonE2EEReaction(c,item)||changed;continue;}if(item.content?.type==='receipt'){changed=applyVzonE2EEReceipt(c,item)||changed;continue;}const message=makeVzonE2EEMessage(item);if(!message||(c.messages||[]).some(m=>String(m.id)===String(message.id)))continue;c.messages.push(message);changed=true;if(message.e2eeAttachment)loadVzonE2EEAttachment(c,message,conversationId);}
- c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));vzonE2EEHistoryLoaded.add(key);if(changed){save();if(String(current)===String(c.id))renderMessages();renderChats();}
+ c.messages.sort((a,b)=>(Number(a.time)||0)-(Number(b.time)||0));vzonE2EEHistoryLoaded.add(key);if(changed){save();if(String(current)===String(c.id)){renderMessages();markVzonE2EEChatRead(c);}renderChats();}
 }
 function handleVzonE2EEEvent(event){
  if(event.type==='message'){
