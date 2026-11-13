@@ -237,10 +237,10 @@ export class E2EEEngine {
   async downloadAttachment(content, download) { return decryptAttachment(await download(content.blob.id), content.descriptor); }
 
   async _prepare(entry) {
-    const targets = new Map(), blocked = [];
+    const targets = new Map(), blocked = [], missingMembers = [];
     for (const userId of entry.memberUserIds) {
       const devices = await this._syncDevices(userId, entry.conversationId);
-      if (userId !== this.userId && !devices.trusted.length) throw new VzonError('NO_DEVICES', `Conversation member ${userId} has no approved encrypted device`);
+      if (userId !== this.userId && !devices.trusted.length) missingMembers.push(userId);
       blocked.push(...devices.blocked);
       for (const d of devices.trusted) {
         if (userId === this.userId && d.deviceId === this.deviceId) continue;
@@ -248,6 +248,7 @@ export class E2EEEngine {
       }
     }
     this._failIfBlocked(blocked);
+    if (missingMembers.length) throw new VzonError('NO_DEVICES', `Conversation members have no approved encrypted device: ${missingMembers.join(', ')}`);
     if (!targets.size) throw new VzonError('NO_DEVICES', 'No trusted recipient or secondary device is available');
     const before = entry.envelopes.length;
     entry.envelopes = entry.envelopes.filter((e) => targets.has(`${e.toUserId}:${e.toDeviceId}`)); // dropped: revoked/removed devices
