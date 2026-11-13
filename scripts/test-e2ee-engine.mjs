@@ -120,6 +120,15 @@ try {
   if (received.acked !== 1 || !eventsB.some(e => e.type === "message" && e.content.text === "V.ZON encrypted round trip")) {
     throw new Error("receiver failed to decrypt after explicit approval");
   }
+  const receivedMessage = eventsB.find(e => e.type === "message" && e.content?.text === "V.ZON encrypted round trip");
+  if (receivedMessage.id !== sent.clientMsgId) throw new Error("sender and receiver do not share a stable message ID");
+  await bob.sendMessage(conversationId, ["alice", "bob"], { type: "receipt", target: sent.clientMsgId, status: "read" });
+  await bob.sendMessage(conversationId, ["alice", "bob"], { type: "reaction", target: sent.clientMsgId, emoji: "👍" });
+  await alice.pull();
+  if (!eventsA.some(e => e.type === "message" && e.content?.type === "receipt" && e.content.target === sent.clientMsgId) ||
+      !eventsA.some(e => e.type === "message" && e.content?.type === "reaction" && e.content.target === sent.clientMsgId)) {
+    throw new Error("encrypted receipts or reactions did not route to the original shared message ID");
+  }
 
   await alice.sendMessage(conversationId, ["alice", "bob"], { type: "text", text: "must be held after identity signature corruption" });
   const device = server.devices.get("alice").get("alice-phone"), validSignature = device.identitySig;
