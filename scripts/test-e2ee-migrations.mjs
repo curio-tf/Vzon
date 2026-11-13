@@ -14,6 +14,53 @@ const run = (sql, ...args) => db.prepare(sql).run(...args);
 const get = (sql, ...args) => db.prepare(sql).get(...args);
 assert.ok(get("SELECT name FROM sqlite_master WHERE type='table' AND name='e2ee_rate_limits'"),
   "request rate-limit table must be present in the migration chain");
+
+// The fixed-window upsert must stop at the limit and reset cleanly next minute.
+const takeRate = db.prepare(`INSERT INTO e2ee_rate_limits(bucket_key,window_started_at,request_count)
+  VALUES(?,?,1)
+  ON CONFLICT(bucket_key) DO UPDATE SET
+    window_started_at=CASE WHEN e2ee_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE e2ee_rate_limits.window_started_at END,
+    request_count=CASE WHEN e2ee_rate_limits.window_started_at <= ? THEN 1 ELSE e2ee_rate_limits.request_count+1 END
+  WHERE e2ee_rate_limits.window_started_at <= ? OR e2ee_rate_limits.request_count < ?
+  RETURNING request_count`);
+const take = (now, limit) => takeRate.get("u1:d1:all", now - (now % 60),
+  now - 60, now - 60, now - 60, limit);
+assert.equal(take(120, 2).request_count, 1);
+assert.equal(take(121, 2).request_count, 2);
+assert.equal(take(122, 2), undefined, "request limit must reject the next request");
+assert.equal(take(180, 2).request_count, 1, "request limit must reset in the next window");
+
+// The claim transaction deletes one key and records its claim together.
+for (let i = 1; i <= 6; i++) {
+  run("INSERT INTO e2ee_otks(user_id,device_id,key_id,key,sig) VALUES('u2','d2',?,?,?)",
+    "k" + i, "key" + i, "sig");
+}
+const deleteOne = db.prepare(`DELETE FROM e2ee_otks
+  WHERE rowid=(SELECT rowid FROM e2ee_otks WHERE user_id=? AND device_id=? ORDER BY rowid LIMIT 1)
+    AND (SELECT COUNT(*) FROM e2ee_claims WHERE claimer_user=? AND target_user=? AND target_device=?
+      AND claimed_at >= datetime('now','-1 hour')) < 5
+  RETURNING key_id,key,sig`);
+const recordClaim = db.prepare(`INSERT INTO e2ee_claims(claimer_user,target_user,target_device)
+  SELECT ?,?,? WHERE changes() > 0`);
+const claimOnce = () => {
+  db.exec("BEGIN");
+  try {
+    const claimed = deleteOne.all("u2", "d2", "u1", "u2", "d2");
+    recordClaim.run("u1", "u2", "d2");
+    db.exec("COMMIT");
+    return claimed[0];
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+};
+assert.ok(claimOnce(), "first one-time key should be claimable");
+assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_claims WHERE claimer_user='u1'").n, 1,
+  "key deletion must be paired with a claim record");
+for (let i = 0; i < 4; i++) run("INSERT INTO e2ee_claims(claimer_user,target_user,target_device) VALUES('u1','u2','d2')");
+assert.equal(claimOnce(), undefined, "the one-time key claim cap must be enforced atomically");
+assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_otks WHERE user_id='u2' AND device_id='d2'").n, 5,
+  "a rate-limited claim must not consume a one-time key");
 for (const [id, username] of [["u1", "alice"], ["u2", "bob"], ["u3", "carol"]]) {
   run("INSERT INTO users(id,username,identity_public_key) VALUES(?,?,?)", id, username, "test-key");
 }
