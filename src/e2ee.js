@@ -106,13 +106,43 @@ async function keyCount(DB, me) {
   return row.n;
 }
 
+async function allowRequest(DB, me, bucket, limit, windowSeconds = 60) {
+  const now = Math.floor(Date.now() / 1000);
+  const windowStart = now - (now % windowSeconds);
+  const key = `${me.userId}:${me.deviceId}:${bucket}`;
+  const row = await DB.prepare(`INSERT INTO e2ee_rate_limits(bucket_key,window_started_at,request_count)
+    VALUES(?,?,1)
+    ON CONFLICT(bucket_key) DO UPDATE SET
+      window_started_at=CASE WHEN e2ee_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE e2ee_rate_limits.window_started_at END,
+      request_count=CASE WHEN e2ee_rate_limits.window_started_at <= ? THEN 1 ELSE e2ee_rate_limits.request_count+1 END
+    WHERE e2ee_rate_limits.window_started_at <= ? OR e2ee_rate_limits.request_count < ?
+    RETURNING request_count`)
+    .bind(key, windowStart, now - windowSeconds, now - windowSeconds, now - windowSeconds, limit).first();
+  return !!row;
+}
+
+function pathBucket(path, method) {
+  if (method === "POST" && path === "/messages/send") return "messages-send";
+  if (method === "POST" && path === "/keys/claim") return "keys-claim";
+  if (method === "POST" && /^\/conversations\/[^/]+\/attachments$/.test(path)) return "attachments-upload";
+  return "general";
+}
+
 export async function handleE2EE(request, env, authenticate) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith(PREFIX)) return null;
   if (url.protocol !== "https:") return error(426, "HTTPS_REQUIRED");
   const me = await authenticate(request, env);
   if (!me?.userId || !me?.deviceId || !ID.test(me.userId) || !ID.test(me.deviceId)) return error(401, "UNAUTHORIZED");
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== url.origin) return error(403, "ORIGIN_NOT_ALLOWED");
   const DB = env.DB;
+  const routeBucket = pathBucket(url.pathname.slice(PREFIX.length - 1), request.method);
+  if (!(await allowRequest(DB, me, "all", 120))) return error(429, "RATE_LIMITED");
+  const routeLimits = { "messages-send": 30, "keys-claim": 30, "attachments-upload": 10 };
+  if (routeLimits[routeBucket] && !(await allowRequest(DB, me, routeBucket, routeLimits[routeBucket]))) {
+    return error(429, "RATE_LIMITED");
+  }
   const path = url.pathname.slice(PREFIX.length - 1);
   try {
     if (request.method === "POST" && path === "/devices/publish") {
@@ -294,28 +324,34 @@ export async function handleE2EE(request, env, authenticate) {
       const target = await DB.prepare("SELECT ed25519,curve25519 FROM e2ee_devices WHERE user_id=? AND device_id=? AND revoked_at IS NULL")
         .bind(body.userId, body.deviceId).first();
       if (!target) return error(404, "DEVICE_NOT_FOUND");
-      const claimed = await DB.prepare("SELECT COUNT(*) AS n FROM e2ee_claims WHERE claimer_user=? AND target_user=? AND target_device=? AND claimed_at >= datetime('now','-1 hour')")
-        .bind(me.userId, body.userId, body.deviceId).first();
       let key = null, kind = "otk";
-      if (claimed.n < 5) {
-        const result = await DB.prepare(`DELETE FROM e2ee_otks WHERE rowid=(
-          SELECT rowid FROM e2ee_otks WHERE user_id=? AND device_id=? ORDER BY rowid LIMIT 1
-        ) RETURNING key_id,key,sig`).bind(body.userId, body.deviceId).all();
-        key = result.results[0] || null;
-        if (key) await DB.prepare("INSERT INTO e2ee_claims(claimer_user,target_user,target_device) VALUES(?,?,?)")
-          .bind(me.userId, body.userId, body.deviceId).run();
-      }
+      // The one-time-key deletion and claim-counter increment run in one D1
+      // batch. The conditional DELETE rechecks the hourly cap while serialized,
+      // preventing concurrent requests from exceeding it or claiming the same key.
+      const oneTime = await DB.batch([
+        DB.prepare(`DELETE FROM e2ee_otks
+          WHERE rowid=(SELECT rowid FROM e2ee_otks WHERE user_id=? AND device_id=? ORDER BY rowid LIMIT 1)
+            AND (SELECT COUNT(*) FROM e2ee_claims WHERE claimer_user=? AND target_user=? AND target_device=?
+              AND claimed_at >= datetime('now','-1 hour')) < 5
+          RETURNING key_id,key,sig`).bind(body.userId, body.deviceId, me.userId, body.userId, body.deviceId),
+        DB.prepare(`INSERT INTO e2ee_claims(claimer_user,target_user,target_device)
+          SELECT ?,?,? WHERE changes() > 0`).bind(me.userId, body.userId, body.deviceId)
+      ]);
+      key = oneTime?.[0]?.results?.[0] || null;
       if (!key) {
         kind = "fallback";
-        // Fallback keys are reusable, but claims are still rate-limited to prevent
-        // an authenticated member from hammering a device's fallback endpoint.
-        if (claimed.n >= 20) return error(429, "PREKEY_CLAIM_LIMIT");
         key = await DB.prepare("SELECT key_id,key,sig FROM e2ee_fallback WHERE user_id=? AND device_id=?")
           .bind(body.userId, body.deviceId).first();
-        if (key) await DB.prepare("INSERT INTO e2ee_claims(claimer_user,target_user,target_device) VALUES(?,?,?)")
-          .bind(me.userId, body.userId, body.deviceId).run();
+        if (!key) return error(409, "NO_PREKEYS");
+        // This conditional insert atomically enforces the fallback claim cap.
+        const fallbackClaim = await DB.prepare(`INSERT INTO e2ee_claims(claimer_user,target_user,target_device)
+          SELECT ?,?,? WHERE (SELECT COUNT(*) FROM e2ee_claims
+            WHERE claimer_user=? AND target_user=? AND target_device=?
+              AND claimed_at >= datetime('now','-1 hour')) < 20
+          RETURNING claimed_at`).bind(me.userId, body.userId, body.deviceId,
+            me.userId, body.userId, body.deviceId).first();
+        if (!fallbackClaim) return error(429, "PREKEY_CLAIM_LIMIT");
       }
-      if (!key) return error(409, "NO_PREKEYS");
       return response(200, { kind, key: { id: key.key_id, key: key.key, sig: key.sig }, ed25519: target.ed25519, curve25519: target.curve25519 });
     }
 
