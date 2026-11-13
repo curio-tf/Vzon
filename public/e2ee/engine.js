@@ -22,6 +22,7 @@ export function validateContent(c) {
     case 'reply': return ok(str(c.replyTo, 128) && str(c.text, 65536));
     case 'reaction': return ok(str(c.target, 128) && (c.emoji === null || str(c.emoji, 32)));
     case 'sticker': return ok(str(c.emoji, 64));
+    case 'receipt': return ok(str(c.target, 128) && ['delivered', 'read'].includes(c.status));
     case 'edit': return ok(str(c.target, 128) && str(c.text, 65536));
     case 'delete': return ok(str(c.target, 128));
     case 'attachment': return ok(c.descriptor && c.descriptor.v === 1 && str(c.descriptor.key, 64) && str(c.descriptor.iv, 32) && Number.isInteger(c.descriptor.size) && c.blob && str(c.blob.id, 256) && (c.caption === undefined || str(c.caption, 65536)));
