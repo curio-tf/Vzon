@@ -6,7 +6,7 @@ const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const MAX_REQUEST = 8 * 1024 * 1024;
 const MAX_CIPHER = 72 * 1024; // base64 fits the migration's 96 KiB TEXT constraint
 const MAX_ENVELOPES = 64;
-const MAX_ATTACHMENT_BYTES = 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 1024 * 1024 + 16;
 const MAX_CONVERSATION_ATTACHMENTS = 50 * 1024 * 1024;
 const MAX_KEYS = 100;
 
