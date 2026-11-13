@@ -30,6 +30,16 @@ assert.equal(take(121, 2).request_count, 2);
 assert.equal(take(122, 2), undefined, "request limit must reject the next request");
 assert.equal(take(180, 2).request_count, 1, "request limit must reset in the next window");
 
+// Parent rows must exist before inserting foreign-keyed one-time keys.
+for (const [id, username] of [["u1", "alice"], ["u2", "bob"], ["u3", "carol"]]) {
+  run("INSERT INTO users(id,username,identity_public_key) VALUES(?,?,?)", id, username, "test-key");
+}
+for (const [user, device] of [["u1", "d1"], ["u2", "d2"]]) {
+  run("INSERT INTO devices(id,user_id,device_name,public_key) VALUES(?,?,?,?)", device, user, "test", "{}");
+  run("INSERT INTO e2ee_devices(user_id,device_id,ed25519,curve25519,identity_sig) VALUES(?,?,?,?,?)",
+    user, device, "ed25519", "curve25519", "signature");
+}
+
 // The claim transaction deletes one key and records its claim together.
 for (let i = 1; i <= 6; i++) {
   run("INSERT INTO e2ee_otks(user_id,device_id,key_id,key,sig) VALUES('u2','d2',?,?,?)",
@@ -61,18 +71,10 @@ for (let i = 0; i < 4; i++) run("INSERT INTO e2ee_claims(claimer_user,target_use
 assert.equal(claimOnce(), undefined, "the one-time key claim cap must be enforced atomically");
 assert.equal(get("SELECT COUNT(*) AS n FROM e2ee_otks WHERE user_id='u2' AND device_id='d2'").n, 5,
   "a rate-limited claim must not consume a one-time key");
-for (const [id, username] of [["u1", "alice"], ["u2", "bob"], ["u3", "carol"]]) {
-  run("INSERT INTO users(id,username,identity_public_key) VALUES(?,?,?)", id, username, "test-key");
-}
 run("INSERT INTO conversations(id,type,created_by) VALUES('c1','direct','u1')");
 run("INSERT INTO conversations(id,type,created_by) VALUES('legacy','direct','u1')");
 for (const id of ["u1", "u2"]) run("INSERT INTO conversation_members(conversation_id,user_id) VALUES('c1',?)", id);
 run("INSERT INTO conversation_members(conversation_id,user_id) VALUES('legacy','u1')");
-for (const [user, device] of [["u1", "d1"], ["u2", "d2"]]) {
-  run("INSERT INTO devices(id,user_id,device_name,public_key) VALUES(?,?,?,?)", device, user, "test", "{}");
-  run("INSERT INTO e2ee_devices(user_id,device_id,ed25519,curve25519,identity_sig) VALUES(?,?,?,?,?)",
-    user, device, "ed25519", "curve25519", "signature");
-}
 run("INSERT INTO e2ee_conversations(conversation_id,protocol_version,state) VALUES('c1',2,'pending')");
 run("INSERT INTO e2ee_consents(conversation_id,user_id,approved) VALUES('c1','u1',1)");
 const activate = () => run(`UPDATE e2ee_conversations SET state='active',activated_at=CURRENT_TIMESTAMP
