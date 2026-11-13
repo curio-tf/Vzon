@@ -144,6 +144,79 @@ export async function handleE2EE(request, env, authenticate) {
     if (!self) return error(403, "DEVICE_NOT_REGISTERED");
     if (self.revoked_at) return error(403, "DEVICE_REVOKED");
 
+    // Conversation opt-in is explicit: each current member must approve after
+    // publishing a device identity. The final approval activates atomically.
+    const consentMatch = path.match(/^\/conversations\/([^/]+)\/consent$/);
+    if (consentMatch && request.method === "GET") {
+      const conversationId = decodeURIComponent(consentMatch[1]);
+      if (!ID.test(conversationId) || !(await member(DB, conversationId, me.userId))) return error(404, "CONVERSATION_NOT_FOUND");
+      const row = await DB.prepare(`SELECT ec.state,ec.protocol_version,ec.created_at,ec.activated_at,
+        (SELECT COUNT(*) FROM conversation_members cm WHERE cm.conversation_id=ec.conversation_id) AS member_count,
+        (SELECT COUNT(*) FROM conversation_members cm JOIN e2ee_consents c
+          ON c.conversation_id=cm.conversation_id AND c.user_id=cm.user_id AND c.approved=1
+          WHERE cm.conversation_id=ec.conversation_id) AS approved_count
+        FROM e2ee_conversations ec WHERE ec.conversation_id=?`).bind(conversationId).first();
+      const mine = await DB.prepare("SELECT approved,decided_at FROM e2ee_consents WHERE conversation_id=? AND user_id=?")
+        .bind(conversationId, me.userId).first();
+      const devices = await DB.prepare(`SELECT cm.user_id,COUNT(ed.device_id) AS device_count
+        FROM conversation_members cm LEFT JOIN e2ee_devices ed
+          ON ed.user_id=cm.user_id AND ed.revoked_at IS NULL
+        WHERE cm.conversation_id=? GROUP BY cm.user_id ORDER BY cm.user_id`).bind(conversationId).all();
+      return response(200, { state: row?.state || "legacy", protocolVersion: row?.protocol_version || null,
+        memberCount: row?.member_count || 0, approvedCount: row?.approved_count || 0,
+        myDecision: mine ? (mine.approved ? "approved" : "declined") : "not_decided",
+        activatedAt: row?.activated_at || null,
+        members: devices.results.map(d => ({ userId: d.user_id, ready: d.device_count > 0 })) });
+    }
+    if (consentMatch && request.method === "POST") {
+      const conversationId = decodeURIComponent(consentMatch[1]);
+      if (!ID.test(conversationId) || !(await member(DB, conversationId, me.userId))) return error(404, "CONVERSATION_NOT_FOUND");
+      const body = await readJson(request, 8 * 1024);
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+          !["approve", "decline"].includes(body.decision)) return error(400, "BAD_DECISION");
+      const existing = await DB.prepare("SELECT state FROM e2ee_conversations WHERE conversation_id=?")
+        .bind(conversationId).first();
+      if (existing?.state === "active") return error(409, "E2EE_ALREADY_ACTIVE");
+      const ready = await DB.prepare("SELECT 1 AS ok FROM e2ee_devices WHERE user_id=? AND device_id=? AND revoked_at IS NULL")
+        .bind(me.userId, me.deviceId).first();
+      if (!ready) return error(403, "DEVICE_NOT_REGISTERED");
+      const statements = [
+        DB.prepare(`INSERT INTO e2ee_conversations(conversation_id,protocol_version,state)
+          VALUES(?,2,'pending') ON CONFLICT(conversation_id) DO NOTHING`).bind(conversationId),
+        DB.prepare(`INSERT INTO e2ee_consents(conversation_id,user_id,approved,decided_at)
+          VALUES(?,?,?,CURRENT_TIMESTAMP)
+          ON CONFLICT(conversation_id,user_id) DO UPDATE SET
+            approved=excluded.approved,decided_at=CURRENT_TIMESTAMP`)
+          .bind(conversationId, me.userId, body.decision === "approve" ? 1 : 0)
+      ];
+      await DB.batch(statements);
+      if (body.decision === "approve") {
+        await DB.prepare(`UPDATE e2ee_conversations SET state='active',activated_at=CURRENT_TIMESTAMP
+          WHERE conversation_id=? AND state='pending'
+          AND NOT EXISTS (
+            SELECT 1 FROM conversation_members cm
+            LEFT JOIN e2ee_consents c ON c.conversation_id=cm.conversation_id
+              AND c.user_id=cm.user_id AND c.approved=1
+            WHERE cm.conversation_id=? AND c.user_id IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM conversation_members cm
+            WHERE cm.conversation_id=? AND NOT EXISTS (
+              SELECT 1 FROM e2ee_devices ed WHERE ed.user_id=cm.user_id AND ed.revoked_at IS NULL
+            )
+          )`).bind(conversationId, conversationId, conversationId).run();
+      }
+      const state = await DB.prepare("SELECT state,activated_at FROM e2ee_conversations WHERE conversation_id=?")
+        .bind(conversationId).first();
+      const counts = await DB.prepare(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN c.approved=1 THEN 1 ELSE 0 END) AS approved
+        FROM conversation_members cm LEFT JOIN e2ee_consents c
+          ON c.conversation_id=cm.conversation_id AND c.user_id=cm.user_id
+        WHERE cm.conversation_id=?`).bind(conversationId).first();
+      return response(200, { ok: true, state: state.state, approvedCount: counts.approved || 0,
+        memberCount: counts.total, activatedAt: state.activated_at || null });
+    }
+
     if (request.method === "POST" && path === "/devices/keys") {
       const body = await readJson(request, 1024 * 1024);
       if (!body || typeof body !== "object" || Array.isArray(body)) return error(400, "BAD_REQUEST");
