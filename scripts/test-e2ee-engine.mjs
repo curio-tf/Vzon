@@ -1,6 +1,8 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as wasm from "../public/e2ee/pkg/vzon_olm_wasm.js";
 import { E2EEEngine } from "../public/e2ee/engine.js";
+import { encryptAttachment } from "../public/e2ee/attachments.js";
 
 await wasm.default({ module_or_path: fs.readFileSync(new URL("../public/e2ee/pkg/vzon_olm_wasm_bg.wasm", import.meta.url)) });
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -142,6 +144,11 @@ try {
   if (resumed.acked !== 1 || !eventsB.some(e => e.type === "message" && e.content.text === "must be held after identity signature corruption")) {
     throw new Error("held ciphertext did not decrypt after identity verification recovered");
   }
+  await assert.rejects(
+    () => encryptAttachment(new Uint8Array(1024 * 1024 + 1), { name: "too-large.bin", mime: "application/octet-stream", kind: "document" }),
+    error => error.code === "ATTACHMENT_TOO_LARGE",
+    "default client attachment limit must match the relay's 1 MiB plaintext cap"
+  );
   const plainAttachment = enc.encode("private attachment plaintext");
   const attachment = await alice.sendAttachment(conversationId, ["alice", "bob"], plainAttachment,
     { name: "private.txt", mime: "text/plain", kind: "document" }, {
