@@ -949,7 +949,7 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
  try{
   let conversationId=knownConversationId||await ensureRemoteConversation(c),data;
   try{data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
-  catch(error){if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
+  catch(error){if(error.status===409&&String(error.message||'').includes('Legacy history is disabled')){c._e2eeActive=true;return false}if(error.status!==404)throw error;c.remoteConversationId=null;save();conversationId=await ensureRemoteConversation(c,true);data=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages?limit=100')}
   const remote=(Array.isArray(data.messages)?data.messages:[]).map(remoteMessageFromRow).filter(Boolean),reactionEvents=remote.filter(message=>message.type==='reaction');
   const byId=new Map((c.messages||[]).filter(message=>message.type!=='reaction').map(m=>[String(m.id),m]));let changed=false;
   for(const message of remote.filter(item=>item.type!=='reaction')){
