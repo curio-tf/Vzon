@@ -1,2 +1,3 @@
-Temporary trigger for the vzon-staging Cloudflare Workers Build connection check.
-No production deployment or database migration is authorized by this commit.
+Trigger for the authorized vzon-staging migration step.
+This build may apply migrations/0005_e2ee_foundation.sql to vzon-staging-db only.
+No production Worker deployment, production database migration, or main-branch change is authorized.
