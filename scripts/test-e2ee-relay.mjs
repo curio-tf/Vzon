@@ -136,12 +136,15 @@ try {
   const bobBundle = await signedBundle("bob", "bob-phone", 2);
   const bobSecondBundle = await signedBundle("bob", "bob-tablet");
   const aliceSecondBundle = await signedBundle("alice", "alice-tablet");
+  const outsiderBundle = await signedBundle("outsider", "outsider-phone");
   assert.equal((await publish(aliceToken, { ...aliceBundle, identitySig: "A".repeat(86) })).status, 400,
     "invalid identity signature must not register a device");
   assert.equal((await publish(aliceToken, aliceBundle)).status, 200);
   assert.equal((await publish(bobToken, bobBundle)).status, 200);
   assert.equal((await publish(bobSecondToken, bobSecondBundle)).status, 200);
   assert.equal((await publish(aliceSecondToken, aliceSecondBundle)).status, 200);
+  assert.equal((await publish(outsiderToken, outsiderBundle)).status, 200,
+    "outsider must have a registered E2EE device so the attachment check reaches conversation authorization");
 
   const discovery = await call(aliceToken, "/conversations/c1/users/bob/devices");
   assert.equal(discovery.status, 200);
