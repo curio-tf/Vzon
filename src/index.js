@@ -1,6 +1,8 @@
 
 import { DurableObject } from "cloudflare:workers";
 
+// Release bundle marker: frontend receipt, presence, and adaptive chat-control updates.
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
