@@ -1,6 +1,7 @@
 import { VzonError, b64, unb64, te } from './util.js';
 export const KINDS = ['image', 'video', 'audio', 'voice', 'document', 'sticker'];
-export const ATTACHMENT_DEFAULTS = { maxBytes: 100 * 1024 * 1024 };
+// Match the relay's 1 MiB plaintext cap; AES-GCM adds a 16-byte authentication tag.
+export const ATTACHMENT_DEFAULTS = { maxBytes: 1024 * 1024 };
 const AAD = te.encode('vzon-attachment-v1');
 export async function encryptAttachment(bytes, { name, mime, kind, extra = {} }, opts = {}) {
   const max = opts.maxBytes ?? ATTACHMENT_DEFAULTS.maxBytes;
