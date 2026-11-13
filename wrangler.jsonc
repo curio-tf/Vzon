@@ -17,6 +17,14 @@
       "database_id": "e3deeef5-1bb1-4c44-8eb4-ad59da309410"
     }
   ],
+  "previews": {
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_id": "48f0eeef-4775-4301-a778-613b5d51b69b"
+      }
+    ]
+  },
   "durable_objects": {
     "bindings": [
       {
