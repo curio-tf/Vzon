@@ -11,9 +11,9 @@ for (const file of readdirSync(migrationDir).filter((name) => /^\d+.*\.sql$/.tes
 }
 
 const run = (sql, ...args) => db.prepare(sql).run(...args);
+const get = (sql, ...args) => db.prepare(sql).get(...args);
 assert.ok(get("SELECT name FROM sqlite_master WHERE type='table' AND name='e2ee_rate_limits'"),
   "request rate-limit table must be present in the migration chain");
-const get = (sql, ...args) => db.prepare(sql).get(...args);
 for (const [id, username] of [["u1", "alice"], ["u2", "bob"], ["u3", "carol"]]) {
   run("INSERT INTO users(id,username,identity_public_key) VALUES(?,?,?)", id, username, "test-key");
 }
