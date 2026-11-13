@@ -394,7 +394,7 @@ export class E2EEEngine {
     });
   }
   /** Call after the user compared the number (or scanned the QR). Automatically stops being "verified" if any device changes. */
-  async markVerified(peerUserId, { scanned } = {}) {
+  async markVerified(conversationId, peerUserId, { scanned } = {}) {
     const info = await this.safetyInfo(conversationId, peerUserId);
     if (scanned !== undefined && !qrMatches(scanned, info.number)) throw new VzonError('VERIFY_MISMATCH', 'scanned code does not match: do NOT trust this conversation');
     return this._lock(async () => {
