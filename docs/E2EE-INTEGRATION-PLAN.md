@@ -71,3 +71,17 @@ The standalone prototype README explicitly says it was tested in Chromium and No
 7. Add automated tests for authorization boundaries, simultaneous one-time-prekey claims, replay/duplicate send behavior, stale/revoked devices, queue limits, browser storage persistence, and end-to-end exchange between two independent browser profiles. Physical iPad Safari ↔ Android Chrome testing remains a release gate.
 
 No production deployment, live D1 migration, or change to `main` is authorized by this plan.
+
+
+## Relay code review findings (pre-integration)
+
+A static review of the prototype's `server/e2ee-worker.js` found issues that must be resolved before it is connected to V.ZON:
+
+- **Unbounded body read:** `readJson()` calls `request.text()` and only checks the size after the entire body is buffered. Replace it with a streaming byte-limited reader; enforce both per-request and per-envelope decoded-byte limits.
+- **Queue-cap race:** send checks each recipient queue count before a later batch insert. Concurrent requests can both pass and exceed the configured cap. Enforce the cap atomically or use a bounded transactional design.
+- **Authorization must be mandatory:** the module defaults `canMessage` to allow all users. V.ZON must always inject a real shared-conversation membership policy; fail closed if it is absent or errors.
+- **CORS policy:** the prototype response helper does not inherit V.ZON's CORS policy and the Worker router currently allows wildcard origin. Keep E2EE same-origin unless there is a documented cross-origin requirement; never weaken authentication to accommodate CORS.
+- **Operational limits:** define retention and cleanup for ciphertext envelopes and claim rows, and add abuse/rate limits for device publication, key uploads, and fallback-key claims. Document metadata exposure and queue quotas.
+- **Error behavior:** preserve the prototype's non-disclosure of internal errors, but add structured server-side logging with request correlation IDs and no keys/ciphertext/plaintext in logs.
+
+These are implementation blockers, not cosmetic follow-ups. The prototype's existing Chromium test results do not cover these concurrency and authorization properties. No relay code has been added to the live V.ZON Worker as part of this review.
