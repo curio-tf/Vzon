@@ -1075,8 +1075,10 @@ async function syncRemoteConversations(){
    save();renderChats();
    if(current){const visibleContact=state.contacts.find(x=>String(x.id)===String(current));if(visibleContact&&directTargets.some(item=>item.contact===visibleContact))renderMessages();}
   }
+  const activeDirectTarget=directTargets.find(item=>String(item.contact.id)===String(current));
+  const prioritizedDirectTargets=activeDirectTarget?[activeDirectTarget,...directTargets.filter(item=>item!==activeDirectTarget)]:directTargets;
   const polls=[
-   ...directTargets.slice(0,12).map(item=>refreshRemoteMessages(item.contact,true,item.conversationId)),
+   ...prioritizedDirectTargets.slice(0,12).map(item=>refreshRemoteMessages(item.contact,true,item.conversationId)),
    ...fallbackTargets.map(contact=>refreshRemoteMessages(contact))
   ];
   const results=await Promise.allSettled(polls);
