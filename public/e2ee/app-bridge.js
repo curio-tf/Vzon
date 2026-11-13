@@ -19,8 +19,13 @@ export async function getVzonE2EE({ userId, deviceId, token, conversationId, onE
   }
   if (!wasmReady) wasmReady = init({ module_or_path: '/e2ee/pkg/vzon_olm_wasm_bg.wasm' });
   await wasmReady;
+  if (runtime && (runtime.userId !== userId || runtime.deviceId !== deviceId)) {
+    runtime.store.close();
+    runtime = null;
+  }
   if (runtime) {
     runtime.engine.emit = onEvent;
+    runtime.transport.headers = async () => ({ authorization: `Bearer ${token}` });
     return runtime;
   }
   const store = await IdbStore.open(`vzon-e2ee:${userId}:${deviceId}`);
@@ -31,7 +36,7 @@ export async function getVzonE2EE({ userId, deviceId, token, conversationId, onE
     const engine = await E2EEEngine.create({
       wasm, store, transport, userId, deviceId, conversationId, onEvent
     });
-    runtime = { engine, store, transport };
+    runtime = { engine, store, transport, userId, deviceId };
     return runtime;
   } catch (error) {
     store.close();
