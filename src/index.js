@@ -1080,6 +1080,43 @@ export default {
     }
 
     const messageRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages$/i);
+    const readRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages\/read$/i);
+    if (readRoute && request.method === "POST") {
+      try {
+        const session = await getAuthenticatedSession(request, env);
+        if (!session) return json({ error: "Authentication required." }, 401);
+        const conversationId = readRoute[1];
+        const membership = await env.DB.prepare(
+          "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
+        ).bind(conversationId, session.userId).first();
+        if (!membership) return json({ error: "Conversation not found." }, 404);
+
+        const unread = await env.DB.prepare(
+          "SELECT id, sender_id AS senderId FROM messages WHERE conversation_id = ? AND sender_id <> ? AND read_at IS NULL ORDER BY created_at ASC LIMIT 100"
+        ).bind(conversationId, session.userId).all();
+        const rows = unread.results || [];
+        const messageIds = rows.map(row => row.id).filter(id => typeof id === "string");
+        if (messageIds.length) {
+          const placeholders = messageIds.map(() => "?").join(",");
+          await env.DB.prepare(
+            "UPDATE messages SET delivered_at = COALESCE(delivered_at, CURRENT_TIMESTAMP), read_at = COALESCE(read_at, CURRENT_TIMESTAMP) WHERE conversation_id = ? AND sender_id <> ? AND id IN (" + placeholders + ")"
+          ).bind(conversationId, session.userId, ...messageIds).run();
+          const senderIds = [...new Set(rows.map(row => row.senderId).filter(Boolean))];
+          if (senderIds.length) {
+            const room = env.CHAT_ROOMS.get(env.CHAT_ROOMS.idFromName(conversationId));
+            await room.fetch(new Request("https://vzon-chat-room.internal/receipt", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: "read", messageIds, senderIds })
+            }));
+          }
+        }
+        return json({ success: true, status: "read", messageIds });
+      } catch (error) {
+        console.error("Conversation read receipt update failed:", error);
+        return json({ error: "Could not update read receipts." }, 500);
+      }
+    }
     const receiptRoute = url.pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/messages\/receipts$/i);
     if (receiptRoute && request.method === "POST") {
       try {
