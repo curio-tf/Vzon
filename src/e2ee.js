@@ -1,0 +1,264 @@
+// V.ZON E2EE relay. Uses the existing bearer-session/device identity and the additive 0005 schema.
+// Ciphertext only. Every conversation-scoped operation checks the exact active conversation.
+const PREFIX = "/api/e2ee/";
+const ID = /^[A-Za-z0-9._-]{1,128}$/;
+const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAX_REQUEST = 8 * 1024 * 1024;
+const MAX_CIPHER = 96 * 1024;
+const MAX_ENVELOPES = 64;
+const MAX_KEYS = 100;
+
+const response = (status, body) => Response.json(body, {
+  status,
+  headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+});
+const error = (status, code) => response(status, { error: code });
+const decode = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+
+async function readJson(request, max = MAX_REQUEST) {
+  if (!request.body) return {};
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel();
+        throw Object.assign(new Error("too large"), { status: 413 });
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw Object.assign(new Error("invalid JSON"), { status: 400 }); }
+}
+
+async function verify(ed, message, signature) {
+  try {
+    const key = await crypto.subtle.importKey("raw", decode(ed), { name: "Ed25519" }, false, ["verify"]);
+    return await crypto.subtle.verify({ name: "Ed25519" }, key, decode(signature), new TextEncoder().encode(message));
+  } catch { return false; }
+}
+const identityMessage = (u, d, curve, ed) => `vzon-identity-v2|${u}|${d}|${curve}|${ed}`;
+const otkMessage = (u, d, curve, id, key) => `vzon-otk-v2|${u}|${d}|${curve}|${id}|${key}`;
+const fallbackMessage = (u, d, curve, id, key) => `vzon-fallback-v2|${u}|${d}|${curve}|${id}|${key}`;
+
+async function validKeyMap(map, kind, me, curve, ed, max) {
+  if (!map || typeof map !== "object" || Array.isArray(map)) return false;
+  const entries = Object.entries(map);
+  if (entries.length > max) return false;
+  for (const [id, item] of entries) {
+    if (!ID.test(id) || !item || typeof item.key !== "string" || !B64.test(item.key) ||
+        typeof item.sig !== "string" || !B64.test(item.sig)) return false;
+    try {
+      if (decode(item.key).byteLength !== 32 || decode(item.sig).byteLength !== 64) return false;
+    } catch { return false; }
+    const msg = kind === "fallback"
+      ? fallbackMessage(me.userId, me.deviceId, curve, id, item.key)
+      : otkMessage(me.userId, me.deviceId, curve, id, item.key);
+    if (!(await verify(ed, msg, item.sig))) return false;
+  }
+  return true;
+}
+
+async function activeConversation(DB, conversationId, userId) {
+  if (!ID.test(conversationId || "")) return false;
+  return !!(await DB.prepare(`SELECT 1 AS ok FROM e2ee_conversations ec
+    JOIN conversation_members cm ON cm.conversation_id=ec.conversation_id AND cm.user_id=?
+    WHERE ec.conversation_id=? AND ec.state='active'`).bind(userId, conversationId).first());
+}
+async function member(DB, conversationId, userId) {
+  return !!(await DB.prepare("SELECT 1 AS ok FROM conversation_members WHERE conversation_id=? AND user_id=?")
+    .bind(conversationId, userId).first());
+}
+async function liveDevices(DB, userId) {
+  const result = await DB.prepare("SELECT device_id FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL")
+    .bind(userId).all();
+  return result.results.map(row => row.device_id);
+}
+async function keyStatements(DB, me, otks, fallback) {
+  const statements = [];
+  for (const [id, value] of Object.entries(otks || {})) {
+    statements.push(DB.prepare("INSERT OR IGNORE INTO e2ee_otks(user_id,device_id,key_id,key,sig) VALUES(?,?,?,?,?)")
+      .bind(me.userId, me.deviceId, id, value.key, value.sig));
+  }
+  if (fallback) {
+    for (const [id, value] of Object.entries(fallback)) {
+      statements.push(DB.prepare("INSERT OR REPLACE INTO e2ee_fallback(user_id,device_id,key_id,key,sig) VALUES(?,?,?,?,?)")
+        .bind(me.userId, me.deviceId, id, value.key, value.sig));
+    }
+  }
+  if (statements.length) await DB.batch(statements);
+}
+async function keyCount(DB, me) {
+  const row = await DB.prepare("SELECT COUNT(*) AS n FROM e2ee_otks WHERE user_id=? AND device_id=?")
+    .bind(me.userId, me.deviceId).first();
+  return row.n;
+}
+
+export async function handleE2EE(request, env, authenticate) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith(PREFIX)) return null;
+  if (url.protocol !== "https:") return error(426, "HTTPS_REQUIRED");
+  const me = await authenticate(request, env);
+  if (!me?.userId || !me?.deviceId || !ID.test(me.userId) || !ID.test(me.deviceId)) return error(401, "UNAUTHORIZED");
+  const DB = env.DB;
+  const path = url.pathname.slice(PREFIX.length - 1);
+  try {
+    if (request.method === "POST" && path === "/devices/publish") {
+      const body = await readJson(request, 1024 * 1024);
+      if (![body.ed25519, body.curve25519, body.identitySig].every(x => typeof x === "string" && B64.test(x))) return error(400, "BAD_KEYS");
+      if (decode(body.ed25519).length !== 32 || decode(body.curve25519).length !== 32 ||
+          decode(body.identitySig).length !== 64 ||
+          !(await verify(body.ed25519, identityMessage(me.userId, me.deviceId, body.curve25519, body.ed25519), body.identitySig))) return error(400, "BAD_IDENTITY_SIGNATURE");
+      if (!(await validKeyMap(body.otks || {}, "otk", me, body.curve25519, body.ed25519, MAX_KEYS)) ||
+          !(await validKeyMap(body.fallback || {}, "fallback", me, body.curve25519, body.ed25519, 1))) return error(400, "BAD_PREKEY_SIGNATURE");
+      const existing = await DB.prepare("SELECT ed25519,curve25519,revoked_at FROM e2ee_devices WHERE user_id=? AND device_id=?")
+        .bind(me.userId, me.deviceId).first();
+      if (existing && (existing.revoked_at || existing.ed25519 !== body.ed25519 || existing.curve25519 !== body.curve25519)) return error(409, "DEVICE_IDENTITY_IMMUTABLE");
+      if (!existing) {
+        const count = await DB.prepare("SELECT COUNT(*) AS n FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL").bind(me.userId).first();
+        if (count.n >= 20) return error(429, "DEVICE_LIMIT");
+        await DB.prepare("INSERT INTO e2ee_devices(user_id,device_id,ed25519,curve25519,identity_sig) VALUES(?,?,?,?,?)")
+          .bind(me.userId, me.deviceId, body.ed25519, body.curve25519, body.identitySig).run();
+      }
+      const current = await keyCount(DB, me);
+      if (current + Object.keys(body.otks || {}).length > 200) return error(429, "PREKEY_LIMIT");
+      await keyStatements(DB, me, body.otks || {}, body.fallback || {});
+      return response(200, { ok: true, otkCount: await keyCount(DB, me) });
+    }
+
+    const self = await DB.prepare("SELECT revoked_at FROM e2ee_devices WHERE user_id=? AND device_id=?")
+      .bind(me.userId, me.deviceId).first();
+    if (!self) return error(403, "DEVICE_NOT_REGISTERED");
+    if (self.revoked_at) return error(403, "DEVICE_REVOKED");
+
+    if (request.method === "POST" && path === "/devices/keys") {
+      const body = await readJson(request, 1024 * 1024);
+      if (!(await validKeyMap(body.otks || {}, "otk", me, (await DB.prepare("SELECT curve25519 FROM e2ee_devices WHERE user_id=? AND device_id=?").bind(me.userId, me.deviceId).first()).curve25519,
+        (await DB.prepare("SELECT ed25519 FROM e2ee_devices WHERE user_id=? AND device_id=?").bind(me.userId, me.deviceId).first()).ed25519, MAX_KEYS))) return error(400, "BAD_PREKEY_SIGNATURE");
+      if (await keyCount(DB, me) + Object.keys(body.otks || {}).length > 200) return error(429, "PREKEY_LIMIT");
+      const identity = await DB.prepare("SELECT ed25519,curve25519 FROM e2ee_devices WHERE user_id=? AND device_id=?").bind(me.userId, me.deviceId).first();
+      if (body.fallback && !(await validKeyMap(body.fallback, "fallback", me, identity.curve25519, identity.ed25519, 1))) return error(400, "BAD_PREKEY_SIGNATURE");
+      await keyStatements(DB, me, body.otks || {}, body.fallback || {});
+      return response(200, { ok: true, otkCount: await keyCount(DB, me) });
+    }
+
+    if (request.method === "GET" && /^\/conversations\/[^/]+\/users\/[^/]+\/devices$/.test(path)) {
+      const match = path.match(/^\/conversations\/([^/]+)\/users\/([^/]+)\/devices$/);
+      const conversationId = decodeURIComponent(match[1]), targetUser = decodeURIComponent(match[2]);
+      if (!(await activeConversation(DB, conversationId, me.userId)) ||
+          !(await member(DB, conversationId, targetUser))) return error(403, "FORBIDDEN");
+      const devices = await DB.prepare("SELECT device_id,ed25519,curve25519,identity_sig FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at,device_id")
+        .bind(targetUser).all();
+      return response(200, { devices: devices.results.map(d => ({ deviceId: d.device_id, ed25519: d.ed25519, curve25519: d.curve25519, identitySig: d.identity_sig })) });
+    }
+
+    if (request.method === "POST" && path === "/keys/claim") {
+      const body = await readJson(request, 16 * 1024);
+      if (!ID.test(body.conversationId || "") || !ID.test(body.userId || "") || !ID.test(body.deviceId || "")) return error(400, "BAD_REQUEST");
+      if (!(await activeConversation(DB, body.conversationId, me.userId)) ||
+          !(await member(DB, body.conversationId, body.userId))) return error(403, "FORBIDDEN");
+      const target = await DB.prepare("SELECT ed25519,curve25519 FROM e2ee_devices WHERE user_id=? AND device_id=? AND revoked_at IS NULL")
+        .bind(body.userId, body.deviceId).first();
+      if (!target) return error(404, "DEVICE_NOT_FOUND");
+      const claimed = await DB.prepare("SELECT COUNT(*) AS n FROM e2ee_claims WHERE claimer_user=? AND target_user=? AND target_device=? AND claimed_at >= datetime('now','-1 hour')")
+        .bind(me.userId, body.userId, body.deviceId).first();
+      let key = null, kind = "otk";
+      if (claimed.n < 5) {
+        const result = await DB.prepare(`DELETE FROM e2ee_otks WHERE rowid=(
+          SELECT rowid FROM e2ee_otks WHERE user_id=? AND device_id=? ORDER BY rowid LIMIT 1
+        ) RETURNING key_id,key,sig`).bind(body.userId, body.deviceId).all();
+        key = result.results[0] || null;
+        if (key) await DB.prepare("INSERT INTO e2ee_claims(claimer_user,target_user,target_device) VALUES(?,?,?)")
+          .bind(me.userId, body.userId, body.deviceId).run();
+      }
+      if (!key) {
+        kind = "fallback";
+        key = await DB.prepare("SELECT key_id,key,sig FROM e2ee_fallback WHERE user_id=? AND device_id=?")
+          .bind(body.userId, body.deviceId).first();
+      }
+      if (!key) return error(409, "NO_PREKEYS");
+      return response(200, { kind, key: { id: key.key_id, key: key.key, sig: key.sig }, ed25519: target.ed25519, curve25519: target.curve25519 });
+    }
+
+    if (request.method === "POST" && path === "/messages/send") {
+      const body = await readJson(request);
+      if (!ID.test(body.conversationId || "") || !ID.test(body.clientMsgId || "") ||
+          !Array.isArray(body.envelopes) || !body.envelopes.length || body.envelopes.length > MAX_ENVELOPES) return error(400, "BAD_REQUEST");
+      if (!(await activeConversation(DB, body.conversationId, me.userId))) return error(403, "E2EE_NOT_ACTIVE");
+      const unique = new Set(), recipients = new Set(), parsed = [];
+      for (const envelope of body.envelopes) {
+        if (!ID.test(envelope.toUserId || "") || !ID.test(envelope.toDeviceId || "") ||
+            ![0, 1].includes(envelope.type) || typeof envelope.body !== "string" || !B64.test(envelope.body)) return error(400, "BAD_ENVELOPE");
+        let bytes;
+        try { bytes = decode(envelope.body); } catch { return error(400, "BAD_ENVELOPE"); }
+        if (!bytes.length || bytes.length > MAX_CIPHER) return error(413, "CIPHERTEXT_TOO_LARGE");
+        const key = envelope.toUserId + ":" + envelope.toDeviceId;
+        if (unique.has(key)) return error(400, "DUPLICATE_RECIPIENT");
+        unique.add(key); recipients.add(envelope.toUserId); parsed.push({ ...envelope, key });
+      }
+      const members = await DB.prepare("SELECT user_id FROM conversation_members WHERE conversation_id=?").bind(body.conversationId).all();
+      for (const row of members.results) {
+        const devices = await liveDevices(DB, row.user_id);
+        for (const deviceId of devices) {
+          if (row.user_id === me.userId && deviceId === me.deviceId) continue;
+          if (!unique.has(row.user_id + ":" + deviceId)) return error(409, "DEVICE_SET_INCOMPLETE");
+        }
+      }
+      for (const envelope of parsed) {
+        if (!(await member(DB, body.conversationId, envelope.toUserId))) return error(403, "RECIPIENT_NOT_IN_CONVERSATION");
+        const live = await DB.prepare("SELECT 1 AS ok FROM e2ee_devices WHERE user_id=? AND device_id=? AND revoked_at IS NULL")
+          .bind(envelope.toUserId, envelope.toDeviceId).first();
+        if (!live) return error(409, "STALE_DEVICE");
+      }
+      const statements = parsed.map(envelope => DB.prepare(`INSERT OR IGNORE INTO e2ee_envelopes
+        (id,conversation_id,from_user,from_device,to_user,to_device,client_msg_id,message_type,body)
+        VALUES(?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(), body.conversationId, me.userId, me.deviceId,
+          envelope.toUserId, envelope.toDeviceId, body.clientMsgId, envelope.type, envelope.body));
+      await DB.batch(statements);
+      return response(200, { accepted: parsed.length });
+    }
+
+    if (request.method === "GET" && path === "/messages/pending") {
+      const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit")) || 100, 200));
+      const result = await DB.prepare(`SELECT id,conversation_id,from_user,from_device,message_type,body,created_at
+        FROM e2ee_envelopes WHERE to_user=? AND to_device=? ORDER BY created_at,id LIMIT ?`)
+        .bind(me.userId, me.deviceId, limit).all();
+      return response(200, { messages: result.results.map(row => ({
+        id: row.id, conversationId: row.conversation_id, fromUserId: row.from_user,
+        fromDeviceId: row.from_device, type: row.message_type, body: row.body, ts: row.created_at
+      })), otkCount: await keyCount(DB, me) });
+    }
+
+    if (request.method === "POST" && path === "/messages/ack") {
+      const body = await readJson(request, 64 * 1024);
+      if (!Array.isArray(body.ids) || body.ids.length > 200 || !body.ids.every(id => typeof id === "string" && ID.test(id))) return error(400, "BAD_ACK");
+      if (body.ids.length) await DB.batch(body.ids.map(id => DB.prepare("DELETE FROM e2ee_envelopes WHERE id=? AND to_user=? AND to_device=?").bind(id, me.userId, me.deviceId)));
+      return response(200, { ok: true });
+    }
+
+    if (request.method === "POST" && path === "/devices/revoke") {
+      const body = await readJson(request, 16 * 1024);
+      if (!ID.test(body.deviceId || "") || body.deviceId === me.deviceId) return error(400, "BAD_DEVICE");
+      await DB.batch([
+        DB.prepare("UPDATE e2ee_devices SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND device_id=? AND revoked_at IS NULL").bind(me.userId, body.deviceId),
+        DB.prepare("DELETE FROM e2ee_otks WHERE user_id=? AND device_id=?").bind(me.userId, body.deviceId),
+        DB.prepare("DELETE FROM e2ee_fallback WHERE user_id=? AND device_id=?").bind(me.userId, body.deviceId),
+        DB.prepare("DELETE FROM e2ee_envelopes WHERE to_user=? AND to_device=?").bind(me.userId, body.deviceId)
+      ]);
+      return response(200, { ok: true });
+    }
+    return error(404, "NOT_FOUND");
+  } catch (err) {
+    return error(err?.status || 500, err?.status === 413 ? "BODY_TOO_LARGE" : err?.status === 400 ? "BAD_REQUEST" : "INTERNAL_ERROR");
+  }
+}
