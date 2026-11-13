@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS e2ee_envelopes (
   to_device TEXT NOT NULL,
   client_msg_id TEXT NOT NULL,
   message_type INTEGER NOT NULL CHECK (message_type IN (0, 1)),
-  body TEXT NOT NULL,
+  body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 98304),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (from_user, from_device, client_msg_id, to_user, to_device),
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
@@ -103,6 +103,14 @@ WHEN NOT EXISTS (
   JOIN conversation_members recipient_member
     ON recipient_member.conversation_id = ec.conversation_id
    AND recipient_member.user_id = NEW.to_user
+  JOIN e2ee_devices sender_device
+    ON sender_device.user_id = NEW.from_user
+   AND sender_device.device_id = NEW.from_device
+   AND sender_device.revoked_at IS NULL
+  JOIN e2ee_devices recipient_device
+    ON recipient_device.user_id = NEW.to_user
+   AND recipient_device.device_id = NEW.to_device
+   AND recipient_device.revoked_at IS NULL
   WHERE ec.conversation_id = NEW.conversation_id
     AND ec.state = 'active'
 )
