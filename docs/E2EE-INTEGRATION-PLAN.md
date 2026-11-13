@@ -46,3 +46,28 @@ The `e2ee-poc/` folder now contains a separate, non-production smoke test pinned
 This test is only a protocol integration spike. The provider Sandbox is limited (five test accounts, 10,000 delivery units, 2,500 attachment uploads, 100 MB monthly storage, short retention, and inactivity suspension). It is not V.ZON's production relay and does not meet an unlimited/permanent-free production requirement. The SDK has no independent security audit, so it is not approved as a production security dependency. A successful smoke test would prove only that the SDK and Sandbox can exchange one encrypted message.
 
 The test script is intentionally not connected to the existing chat UI. The current branch still requires a production client-platform decision, an independently reviewed cryptographic implementation, durable device-local key storage, V.ZON identity binding and key verification, a suitable self-hosted relay, and full multi-device/recovery testing.
+
+
+## Repository verification (2026-11-13)
+
+The following statements in earlier prototype notes are **not true of the current `feature/e2ee-integration` branch** and must not be used as implementation assumptions:
+
+- `src/index.js` does not currently implement any `/api/e2ee/*` routes.
+- The branch does not contain `migrations/0009_e2ee_v2.sql`.
+- The current V.ZON Worker uses `getAuthenticatedSession(request, env)`, which resolves a bearer session to both `userId` and `deviceId`. The E2EE relay must call that existing function rather than inventing a second session format.
+- The V.ZON schema currently has `users`, `devices`, `sessions`, `conversations`, `conversation_members`, `messages`, and `media_attachments`; the standalone prototype's migration is not a drop-in migration for this schema.
+- The current chat message path persists through V.ZON's existing `messages` table and receipt endpoints. E2EE envelopes must remain a separate transport until the client integration is complete; do not route E2EE ciphertext through legacy plaintext composer/history assumptions.
+
+The standalone prototype README explicitly says it was tested in Chromium and Node, but **not** on physical devices over HTTPS, Safari/iPad, or the actual `curio-tf/Vzon` repository. It also states that no independent security audit has been completed. Therefore those tests must not be represented as V.ZON integration or cross-device compatibility evidence.
+
+## Required V.ZON adaptation before implementation
+
+1. Add the relay as an isolated module and invoke it early in the existing Worker router, after OPTIONS handling and before the static asset fallback. Inject `getAuthenticatedSession` as the relay auth callback and return only `{ userId: session.userId, deviceId: session.deviceId }`.
+2. Implement `canMessage` using a parameterized query against `conversation_members`. A sender may address another user only when both users share an existing conversation. Device discovery for another user must use the same authorization rule.
+3. Review and strengthen the prototype relay before importing it: validate all request shapes and decoded base64 lengths; bound total request bytes while streaming rather than calling unbounded `request.text()`; make queue-cap checks safe under concurrent sends; ensure idempotency constraints match the desired retry semantics; and define retention/cleanup for stale envelopes and claims.
+4. Design a new sequential V.ZON migration after inspecting the exact deployed branch migration history. Keep E2EE device identities separate from V.ZON login signing keys. Do not apply the prototype's standalone `0002_e2ee.sql` blindly.
+5. Integrate the browser engine and pinned WASM JS glue into the existing frontend without replacing the current app. Reconcile the engine's expected account/device identifiers and auth header with V.ZON's current local session/device state.
+6. Keep legacy and E2EE conversations explicitly distinguished. When an E2EE conversation is enabled, sending, retry, inbox processing, attachment handling, and history rendering must fail closed and must never fall back to legacy message or media routes.
+7. Add automated tests for authorization boundaries, simultaneous one-time-prekey claims, replay/duplicate send behavior, stale/revoked devices, queue limits, browser storage persistence, and end-to-end exchange between two independent browser profiles. Physical iPad Safari ↔ Android Chrome testing remains a release gate.
+
+No production deployment, live D1 migration, or change to `main` is authorized by this plan.
