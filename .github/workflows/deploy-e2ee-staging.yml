@@ -15,7 +15,7 @@ concurrency:
 jobs:
   deploy-staging:
     name: Migrate and deploy staging only
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out feature branch
         uses: actions/checkout@v4
