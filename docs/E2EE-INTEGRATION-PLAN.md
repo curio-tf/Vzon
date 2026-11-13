@@ -96,3 +96,19 @@ A deeper read of the prototype send path found an authorization gap beyond the g
 - **Acknowledgement and pending delivery must remain device-scoped.** The current recipient-side `to_user + to_device` predicate is the right boundary; preserve it in every future inbox deletion or retry operation.
 
 This is a security blocker: do not import the prototype relay unchanged. The migration and client transport must be designed around exact conversation-scoped authorization, not a user-pair-only policy.
+
+## Existing V.ZON conversation-mode boundary
+
+The current Worker confirms that legacy chat creates/resolves a direct conversation inside `POST /api/messages/send`, then persists the payload in `messages.encrypted_content`. The field name does not prove client-side E2EE. The current media routes also store and serve uploaded bytes through the existing `media_attachments` table.
+
+Before enabling E2EE for any existing conversation, implementation must add an explicit, server-enforced conversation mode/state. A safe design needs a dedicated conversation security record (or an equivalent constrained schema) that records the protocol version and a one-way activation state after every required participant has completed the key-verification/consent flow. Existing conversations remain legacy by default; they must not silently become E2EE because a client has new code.
+
+The Worker must enforce both directions of the boundary:
+
+- Legacy `/api/messages/send`, legacy message-history routes, and legacy media upload/download must reject operations for an E2EE-active conversation.
+- E2EE key discovery and envelope send must reject conversations that are not E2EE-active, and each send must include and validate the exact conversation ID.
+- There must be no automatic retry, fallback, or downgrade from an E2EE endpoint to a legacy message or media endpoint.
+- E2EE attachments must be encrypted on the client before upload; the server may store opaque ciphertext and non-sensitive transport metadata only.
+- Conversation activation must be transactional and auditable without logging key material. A participant/device change or identity-key change must trigger a clear re-verification policy rather than silently trusting the new key.
+
+Do not add a simple `e2ee_enabled` client-side flag as the security boundary. The Worker must consult the authoritative server-side state on every relevant send/history/media operation. This is required to prevent a modified or stale client from sending plaintext into an E2EE conversation.
