@@ -831,7 +831,7 @@ function encodeRemoteText(value){const bytes=new TextEncoder().encode(value);let
 function decodeRemoteText(value){if(typeof value!=='string'||!value.startsWith(REMOTE_MESSAGE_PREFIX))return null;try{let s=value.slice(REMOTE_MESSAGE_PREFIX.length).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const binary=atob(s),bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));return new TextDecoder().decode(bytes)}catch{return null}}
 async function chatApi(path,options={}){if(!authToken)throw new Error('Your V.ZON session has expired. Reload and sign in again.');const headers={...(options.headers||{}),Authorization:'Bearer '+authToken};if(options.body)headers['Content-Type']='application/json';const response=await fetch(path,{...options,cache:'no-store',headers});const data=await response.json().catch(()=>({}));if(!response.ok){const error=new Error(data.error||'Chat request failed ('+response.status+').');error.status=response.status;throw error}return data}
 async function ensureRemoteConversation(c,force=false){if(!isRemoteUserContact(c))return null;if(c.remoteConversationId&&!force)return c.remoteConversationId;const data=await chatApi('/api/conversations/direct',{method:'POST',body:JSON.stringify({peerUserId:c.id})});if(!data.conversationId)throw new Error('The server did not return a conversation ID.');c.remoteConversationId=data.conversationId;c.remote=true;save();return data.conversationId}
-let vzonE2EERuntime=null,vzonE2EESyncBusy=false,vzonE2EESyncTimer=null;const vzonE2EEHistoryLoaded=new Set();
+let vzonE2EERuntime=null,vzonE2EEIdentityKey='',vzonE2EESyncBusy=false,vzonE2EESyncTimer=null;const vzonE2EEHistoryLoaded=new Set();
 function vzonE2EEPreferenceKey(){return 'vzon.e2ee.device:'+String(state.profile.id)+':'+String(state.account?.deviceId||'');}
 async function getE2EEContext(c){
  const conversationId=await ensureRemoteConversation(c);
@@ -843,11 +843,11 @@ async function getE2EEContext(c){
  return {conversationId,memberIds};
 }
 async function ensureVzonE2EE(c){
- const context=await getE2EEContext(c);
- if(!vzonE2EERuntime){
-  const bridge=await import('/e2ee/app-bridge.js');
-  vzonE2EERuntime=await bridge.getVzonE2EE({userId:String(state.profile.id),deviceId:String(state.account?.deviceId||''),token:authToken,conversationId:context.conversationId,onEvent:handleVzonE2EEEvent});
- }
+ const context=await getE2EEContext(c),userId=String(state.profile.id),deviceId=String(state.account?.deviceId||''),identityKey=userId+':'+deviceId;
+ const bridge=await import('/e2ee/app-bridge.js');
+ if(vzonE2EERuntime&&vzonE2EEIdentityKey!==identityKey){bridge.closeVzonE2EE();vzonE2EERuntime=null;vzonE2EEHistoryLoaded.clear();}
+ if(!vzonE2EERuntime){vzonE2EERuntime=await bridge.getVzonE2EE({userId,deviceId,token:authToken,conversationId:context.conversationId,onEvent:handleVzonE2EEEvent});vzonE2EEIdentityKey=identityKey;}
+ else vzonE2EERuntime=await bridge.getVzonE2EE({userId,deviceId,token:authToken,conversationId:context.conversationId,onEvent:handleVzonE2EEEvent});
  await loadVzonE2EEHistory(c,context.conversationId,vzonE2EERuntime.engine);
  return Object.assign({},context,vzonE2EERuntime);
 }
