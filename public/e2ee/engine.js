@@ -217,7 +217,7 @@ export class E2EEEngine {
       if (typeof conversationId !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(conversationId) || !Array.isArray(memberUserIds) || !memberUserIds.includes(this.userId) || !memberUserIds.every(id => typeof id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(id))) throw new VzonError('BAD_CONVERSATION', 'conversation ID and complete member list are required');
       validateContent(content);
       const entry = { clientMsgId: uuid(), conversationId, memberUserIds: [...new Set(memberUserIds)], sealed: await this.store.seal(content), envelopes: [], createdAt: Date.now(), attempts: 0, status: 'pending', lastError: null };
-      await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, value: entry }, await this._historyOp(conversationId, { id: entry.clientMsgId, dir: 'out', content, ts: entry.createdAt })]);
+      await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, value: entry }]);
       try { await this._sendEntry(entry); return { clientMsgId: entry.clientMsgId, status: 'sent' }; }
       catch (e) {
         if (transient(e)) return { clientMsgId: entry.clientMsgId, status: 'queued' };
@@ -272,7 +272,9 @@ export class E2EEEngine {
       catch (e) { entry.status = transient(e) ? 'retrying' : 'blocked'; entry.lastError = e.code || e.message; await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, value: entry }]); throw e; }
       try {
         await this.transport.send({ conversationId: entry.conversationId, clientMsgId: entry.clientMsgId, envelopes: entry.envelopes });
-        await this.store.batch([{ store: 'outbox', key: entry.clientMsgId, delete: true }]);
+        const content = await this.store.unseal(entry.sealed);
+        const historyOp = await this._historyOp(entry.conversationId, { id: entry.clientMsgId, dir: 'out', content, ts: entry.createdAt });
+        await this.store.batch([historyOp, { store: 'outbox', key: entry.clientMsgId, delete: true }]);
         this.emit({ type: 'sent', clientMsgId: entry.clientMsgId, conversationId: entry.conversationId });
         return;
       } catch (e) {
