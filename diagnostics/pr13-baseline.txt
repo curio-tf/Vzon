@@ -1,0 +1,2 @@
+Diagnostic only: baseline build test for PR #13.
+This file does not change the application, Worker configuration, or database.
