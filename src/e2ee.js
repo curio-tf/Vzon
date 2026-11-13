@@ -232,7 +232,10 @@ export async function handleE2EE(request, env, authenticate) {
     if (request.method === "GET" && /^\/conversations\/[^/]+\/users\/[^/]+\/devices$/.test(path)) {
       const match = path.match(/^\/conversations\/([^/]+)\/users\/([^/]+)\/devices$/);
       const conversationId = decodeURIComponent(match[1]), targetUser = decodeURIComponent(match[2]);
-      if (!(await activeConversation(DB, conversationId, me.userId)) ||
+      // Device discovery is permitted to conversation members while E2EE is
+      // still pending (or legacy), so participants can inspect and trust keys
+      // before they consent. It never exposes devices outside this conversation.
+      if (!(await member(DB, conversationId, me.userId)) ||
           !(await member(DB, conversationId, targetUser))) return error(403, "FORBIDDEN");
       const devices = await DB.prepare("SELECT device_id,ed25519,curve25519,identity_sig FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at,device_id")
         .bind(targetUser).all();
