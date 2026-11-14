@@ -161,6 +161,19 @@ try {
   assert.equal(secondConsent.body.state, "active", "all member approvals and device readiness activate E2EE");
   assert.equal((await consent(aliceToken, "approve")).body.error, "E2EE_ALREADY_ACTIVE");
 
+  // Existing enrolled devices can refresh prekeys, but a newly authenticated
+  // account device cannot silently join already-active E2EE conversations.
+  const aliceLateToken = addDevice("alice", "alice-late-device");
+  const aliceLateBundle = await signedBundle("alice", "alice-late-device");
+  assert.equal((await publish(aliceLateToken, aliceLateBundle)).body.error, "E2EE_DEVICE_LINK_REQUIRED",
+    "new devices require an explicit secure linking/re-verification flow after E2EE activation");
+  assert.equal(db.prepare("SELECT 1 AS ok FROM e2ee_devices WHERE user_id='alice' AND device_id='alice-late-device'").get(), undefined,
+    "rejected late enrollment must not leave a partially registered E2EE identity");
+  assert.equal((await publish(aliceToken, aliceBundle)).status, 200,
+    "an already-enrolled device may idempotently republish its unchanged identity");
+  assert.equal((await publish(aliceToken, await signedBundle("alice", "alice-phone"))).body.error,
+    "DEVICE_IDENTITY_IMMUTABLE", "an enrolled device cannot replace its E2EE identity");
+
   const claimedOne = await call(aliceToken, "/keys/claim", {
     method: "POST", body: { conversationId: "c1", userId: "bob", deviceId: "bob-phone" }
   });
@@ -259,6 +272,8 @@ try {
   assert.equal(revoke.status, 200);
   assert.equal((await call(bobSecondToken, "/messages/pending")).body.error, "DEVICE_REVOKED",
     "revoked devices must lose relay access immediately");
+  assert.equal((await publish(bobSecondToken, bobSecondBundle)).body.error, "DEVICE_IDENTITY_IMMUTABLE",
+    "revoked E2EE identities cannot be silently reactivated by republishing");
   const devicesAfterRevoke = await call(aliceToken, "/conversations/c1/users/bob/devices");
   assert.deepEqual(devicesAfterRevoke.body.devices.map(device => device.deviceId), ["bob-phone"]);
   assert.equal((await call(bobToken, "/devices/revoke", {
