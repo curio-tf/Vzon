@@ -22,7 +22,11 @@ function referencedAttachments(stores) {
       if (!isAttachment(content)) continue;
       const id = content.blob?.id;
       if (typeof id !== 'string' || !id) fail('BAD_RECOVERY_SNAPSHOT', 'Attachment history reference is invalid');
-      refs.set(id, conversationId);
+      const prior = refs.get(id);
+      if (prior && prior !== conversationId) fail('BAD_RECOVERY_SNAPSHOT', 'Attachment ID is referenced from multiple conversations');
+      const prior = refs.get(id);
+    if (prior && prior !== conversationId) fail('BAD_RECOVERY_SNAPSHOT', 'Attachment ID is referenced from multiple conversations');
+    refs.set(id, conversationId);
     }
   }
   for (const record of stores.outbox || []) {
