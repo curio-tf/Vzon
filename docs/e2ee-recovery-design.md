@@ -84,7 +84,7 @@ Recovery on a new browser has two separate phases.
 
 The new browser creates a fresh device-specific ECDSA key pair and uses a dedicated recovery-authentication flow. Do not clone the old browser's authentication private key. The account recovery credential may authorize account access, but must not by itself silently approve E2EE trust or expose server-held plaintext (there should be none).
 
-The account recovery/password backend is not yet proven complete. Until it exists, the UI must not claim that username/password or phrase login works.
+The account recovery/password backend is not yet proven complete. Current auth challenges are issued only for an existing `devices` row and verified against that device's ECDSA public key; there is no confirmed existing-account flow that provisions a fresh authenticated device. The normal E2EE `/devices/publish` route binds the E2EE identity signature to the authenticated session's device ID and rejects new devices during pending/active E2EE. Therefore, a recovery-auth flow and a narrowly scoped recovery E2EE enrollment route must be designed together. Until both exist, the UI must not claim that username/password or phrase login works.
 
 ### Phase B — E2EE identity continuity
 
@@ -95,7 +95,7 @@ After the archive is decrypted locally and its Olm identity is validated, the re
 - recovery operation ID and expiry;
 - explicit user consent and selected old-device disposition.
 
-The server verifies the signature against the already registered E2EE identity and atomically records the new device binding. This is a narrowly scoped recovery route, not a general bypass of the active/pending enrollment guard. It must be rate-limited, replay-protected, auditable without recording secrets, and reject account/identity mismatches.
+The server verifies the signature against the previously registered E2EE identity and atomically records the new device binding while revoking the source E2EE device, deleting its prekeys and queued envelopes. This is a narrowly scoped recovery route, not a general bypass of the active/pending enrollment guard. It must require a recently authenticated account session on the newly provisioned auth device plus the restored Olm identity's signature over the challenge. It must be rate-limited, replay-protected, auditable without recording secrets, and reject account/identity mismatches.
 
 If the server does not have a prior trusted E2EE identity binding to verify, recovery cannot silently bootstrap trust. A separately designed recovery authorization proof is required. Do not accept a client assertion that the archive was decrypted as proof.
 
@@ -105,7 +105,7 @@ Initial recovery must be a device-transfer operation, not a clone operation: rev
 
 ## 6. Attachments and cloud storage
 
-E2EE attachment blobs are ciphertext. The archive must include each blob or prove it remains retrievable using a stable authenticated reference. A descriptor without its ciphertext is not a complete media backup.
+E2EE attachment blobs are ciphertext. The archive must include each blob or prove it remains retrievable using a stable authenticated reference. A descriptor without its ciphertext is not a complete media backup. The current relay exposes conversation-scoped upload/download endpoints and stores ciphertext in `e2ee_attachments`; downloads require an authenticated, currently registered E2EE device and an active conversation. The relay enforces a 1 MiB per-attachment cap and a per-conversation aggregate cap. There is no verified retention guarantee, so v1 must embed the ciphertext bytes in the encrypted archive and verify each blob hash.
 
 The local media cache may contain decrypted plaintext and must never be copied directly. If media is included, export the original encrypted blob from the E2EE attachment pipeline or re-encrypt bytes under a backup-specific key before leaving the device.
 
@@ -165,7 +165,7 @@ Daily scheduling is best-effort while the web app is active. Do not promise back
 - Confirm whether the Olm library exposes safe pickle/unpickle APIs for account and session records and how prekeys are persisted.
 - Confirm whether existing registered Ed25519 identity signatures can authorize a new device binding, and whether the server stores the necessary public key/fingerprint.
 - Decide and test whether the same Olm identity can safely exist on two devices; do not assume it can.
-- Attachment ciphertexts are stored by conversation-scoped E2EE attachment endpoints and can be downloaded by ID while the conversation remains active. The archive must include ciphertext bytes or a verified fetch-and-integrity manifest; ID-only references are insufficient if retention/deletion is not guaranteed.
+- Attachment ciphertexts are stored by conversation-scoped E2EE attachment endpoints and can be downloaded by ID only while the conversation is active and the authenticated device remains registered. No retention guarantee is established; archive v1 must include ciphertext bytes and verify their hashes.
 - Verify current account registration/login lifecycle before adding any recovery-auth endpoint.
 
 No recovery endpoint, migration, frontend recovery UI, or Drive integration should be implemented until these blockers have concrete answers and automated tests.
