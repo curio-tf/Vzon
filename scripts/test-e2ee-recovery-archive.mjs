@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { webcrypto } from "node:crypto";
-globalThis.crypto = webcrypto;
-
 import { encryptRecoveryArchive, decryptRecoveryArchive } from "../public/e2ee/recovery-archive.js";
 
 const key = crypto.getRandomValues(new Uint8Array(32));
