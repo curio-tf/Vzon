@@ -866,7 +866,7 @@ async function loadVzonE2EEAttachment(c,message,conversationId){
  message.e2eeLoading=true;
  try{
   const recoveryMedia=await import('/e2ee/recovery-attachments.js');
-  const cachedCiphertext=await recoveryMedia.readRecoveryAttachmentCiphertext(message.e2eeBlobId,conversationId).catch(error=>{console.warn('Restored attachment cache check failed:',error);return null});
+  const cachedCiphertext=await recoveryMedia.readRecoveryAttachmentCiphertext(message.e2eeBlobId,conversationId,{namespace:'vzon-e2ee:'+String(state.profile.id)+':'+String(state.account?.deviceId||'')}).catch(error=>{console.warn('Restored attachment cache check failed:',error);return null});
   const bytes=await vzonE2EERuntime.engine.downloadAttachment({blob:{id:message.e2eeBlobId},descriptor:message.e2eeDescriptor},id=>cachedCiphertext||vzonE2EERuntime.transport.downloadAttachment(conversationId,id));
   const allowed=/^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i;
   const mime=allowed.test(message.mime)?message.mime:'application/octet-stream',url=URL.createObjectURL(new Blob([bytes],{type:mime}));
