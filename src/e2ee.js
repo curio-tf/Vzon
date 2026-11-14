@@ -160,11 +160,11 @@ export async function handleE2EE(request, env, authenticate) {
         .bind(me.userId, me.deviceId).first();
       if (existing && (existing.revoked_at || existing.ed25519 !== body.ed25519 || existing.curve25519 !== body.curve25519)) return error(409, "DEVICE_IDENTITY_IMMUTABLE");
       if (!existing) {
-        // A device appearing after a conversation is active must not silently
-        // become a newly trusted recipient. Until the explicit device-linking
-        // and re-verification flow exists, fail closed for accounts with any
-        // active E2EE conversation. Existing enrolled devices may republish
-        // their unchanged identity and replenish prekeys.
+        // A device appearing while any E2EE conversation is pending or active
+        // must not silently become a newly trusted recipient. Until explicit
+        // device-linking and re-verification exist, fail closed for these
+        // accounts. Existing enrolled devices may republish their unchanged
+        // identity and replenish prekeys.
         const activeConversation = await DB.prepare(`SELECT 1 AS ok
           FROM e2ee_conversations ec
           JOIN conversation_members cm ON cm.conversation_id=ec.conversation_id
