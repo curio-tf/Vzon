@@ -1,20 +1,124 @@
 import { VzonError } from './util.js';
 
 const STORE_NAMES = ['meta', 'account', 'sessions', 'outbox', 'trust'];
+const ID = /^[A-Za-z0-9._-]{1,128}$/;
+const HEX_32 = /^[0-9a-f]{64}$/;
 
+function bad(message) {
+  throw new VzonError('BAD_RECOVERY_SNAPSHOT', message);
+}
+function isObject(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
 function assertPristineStore(store) {
   return (async () => {
+    if (!store?.wrapKey || store.wrapKey.extractable) {
+      throw new VzonError('RECOVERY_TARGET_INVALID', 'Restore target must have a fresh non-extractable wrapping key');
+    }
     for (const name of STORE_NAMES) {
       const keys = await store.keys(name);
-      const permitted = name === 'meta' ? keys.filter((key) => key !== 'wrapKey') : keys;
+      const permitted = name === 'meta' ? keys.filter((key) => key === 'wrapKey') : keys;
       if (permitted.length) throw new VzonError('RECOVERY_TARGET_NOT_EMPTY', 'Restore requires a fresh, empty E2EE store');
     }
-    if (!store.wrapKey || store.wrapKey.extractable) throw new VzonError('RECOVERY_TARGET_INVALID', 'Restore target must have a fresh non-extractable wrapping key');
   })();
 }
 
+function validateSnapshot(snapshot) {
+  if (!isObject(snapshot) || snapshot.schemaVersion !== 1 || !isObject(snapshot.stores)) bad('Unsupported or malformed recovery snapshot');
+  const names = Object.keys(snapshot.stores);
+  if (names.length !== STORE_NAMES.length || STORE_NAMES.some((name) => !Object.hasOwn(snapshot.stores, name))) {
+    bad('Recovery snapshot must contain the complete E2EE store set');
+  }
+  const records = {};
+  for (const name of STORE_NAMES) {
+    const list = snapshot.stores[name];
+    if (!Array.isArray(list)) bad('Missing or invalid recovery store: ' + name);
+    const seen = new Set();
+    for (const record of list) {
+      if (!isObject(record) || typeof record.key !== 'string' || !record.key || !Object.hasOwn(record, 'value') || seen.has(record.key)) {
+        bad('Invalid or duplicate record in ' + name);
+      }
+      seen.add(record.key);
+      if (name === 'meta' && record.key === 'wrapKey') bad('Local wrapping keys must never appear in a recovery snapshot');
+    }
+    records[name] = new Map(list.map((record) => [record.key, record.value]));
+  }
+
+  const meta = records.meta;
+  const account = records.account;
+  if (!meta.has('pickleKey') || !isObject(meta.get('pickleKey')) || !HEX_32.test(meta.get('pickleKey').k || '')) bad('Missing or invalid Olm pickle key');
+  if (!account.has('self') || typeof account.get('self') !== 'string' || !account.get('self')) bad('Missing or invalid Olm account pickle');
+  for (const key of meta.keys()) {
+    if (key === 'pickleKey' || key === 'seen' || key === 'sids') continue;
+    if (!key.startsWith('history:') || !ID.test(key.slice(8))) bad('Unknown critical metadata record: ' + key);
+    const history = meta.get(key);
+    if (!Array.isArray(history) || history.some((item) => !isObject(item) || typeof item.id !== 'string' || !isObject(item.content))) {
+      bad('Invalid message history record: ' + key);
+    }
+  }
+  for (const key of ['seen', 'sids']) {
+    const value = meta.get(key);
+    if (!Array.isArray(value) || value.some((id) => typeof id !== 'string' || !id) || new Set(value).size !== value.length) {
+      bad('Missing or invalid replay registry: ' + key);
+    }
+  }
+
+  for (const [key, value] of account) {
+    if (key !== 'self' || typeof value !== 'string' || !value) bad('Unknown or invalid account record');
+  }
+  for (const [key, value] of records.sessions) {
+    if (!/^[A-Za-z0-9._-]{1,128}:[A-Za-z0-9._-]{1,128}$/.test(key) || !Array.isArray(value) ||
+        value.some((entry) => !isObject(entry) || typeof entry.pickle !== 'string' || !entry.pickle ||
+          !Number.isFinite(entry.lastUsed) || (entry.id !== undefined && typeof entry.id !== 'string'))) bad('Invalid Olm session record: ' + key);
+  }
+  for (const [key, value] of records.outbox) {
+    if (!ID.test(key) || !isObject(value) || value.clientMsgId !== key || !ID.test(value.conversationId || '') ||
+        !Array.isArray(value.memberUserIds) || !value.memberUserIds.length || value.memberUserIds.some((id) => !ID.test(id)) ||
+        !Array.isArray(value.envelopes) || !Number.isFinite(value.createdAt) || !Number.isFinite(value.attempts) ||
+        !['pending', 'retrying', 'blocked', 'failed'].includes(value.status)) bad('Invalid outbox record: ' + key);
+    if (value.status === 'failed') {
+      if (value.recoveryContent !== undefined || value.sealed !== null) bad('Invalid failed outbox record: ' + key);
+    } else if (!Object.hasOwn(value, 'recoveryContent') || !isObject(value.recoveryContent)) bad('Outbox plaintext is missing from recovery snapshot: ' + key);
+    if (value.envelopes.some((envelope) => !isObject(envelope) || typeof envelope.toUserId !== 'string' ||
+      typeof envelope.toDeviceId !== 'string' || typeof envelope.body !== 'string' || !Number.isInteger(envelope.type))) {
+      bad('Invalid encrypted outbox envelope: ' + key);
+    }
+  }
+  for (const [key, value] of records.trust) {
+    if (!ID.test(key) || !isObject(value) || !isObject(value.devices) ||
+        (value.verifiedNumber !== null && value.verifiedNumber !== undefined && typeof value.verifiedNumber !== 'string')) bad('Invalid trust record: ' + key);
+    for (const [deviceId, device] of Object.entries(value.devices)) {
+      if (!ID.test(deviceId) || !isObject(device) || typeof device.ed25519 !== 'string' || typeof device.curve25519 !== 'string') {
+        bad('Invalid trusted device record: ' + key + '/' + deviceId);
+      }
+    }
+  }
+
+  if (!isObject(snapshot.attachments) || !Array.isArray(snapshot.attachments.items)) bad('Attachment ciphertext inventory is required');
+  const attachmentIds = new Set();
+  for (const item of snapshot.attachments.items) {
+    if (!isObject(item) || typeof item.id !== 'string' || !item.id || attachmentIds.has(item.id) ||
+        !(item.ciphertext instanceof Uint8Array) || item.ciphertext.length < 1 || item.ciphertext.length > 1024 * 1024 + 16) {
+      bad('Invalid or duplicate attachment ciphertext record');
+    }
+    attachmentIds.add(item.id);
+  }
+  const referenced = new Set();
+  const inspectContent = (content) => {
+    if (content?.type === 'attachment') {
+      const id = content.blob?.id;
+      if (typeof id !== 'string' || !id) bad('Attachment message has no valid blob reference');
+      referenced.add(id);
+    }
+  };
+  for (const list of records.meta.values()) if (Array.isArray(list)) for (const item of list) inspectContent(item?.content);
+  for (const value of records.outbox.values()) if (value?.recoveryContent) inspectContent(value.recoveryContent);
+  for (const id of referenced) if (!attachmentIds.has(id)) bad('Missing ciphertext for referenced attachment: ' + id);
+  return records;
+}
+
 export async function exportRecoveryStoreSnapshot(store, { attachments = { items: [] } } = {}) {
-  if (!store?.wrapKey) throw new VzonError('RECOVERY_STORE_UNAVAILABLE', 'E2EE store is not initialized');
+  if (!store?.wrapKey || store.wrapKey.extractable) throw new VzonError('RECOVERY_STORE_UNAVAILABLE', 'E2EE store is not initialized with a non-extractable wrapping key');
   const stores = {};
   for (const name of STORE_NAMES) {
     stores[name] = [];
@@ -30,31 +134,28 @@ export async function exportRecoveryStoreSnapshot(store, { attachments = { items
       stores[name].push({ key, value });
     }
   }
-  return { schemaVersion: 1, stores, attachments };
+  const snapshot = { schemaVersion: 1, stores, attachments };
+  validateSnapshot(snapshot);
+  return snapshot;
 }
 
 export async function importRecoveryStoreSnapshot(store, snapshot) {
   await assertPristineStore(store);
-  if (!snapshot || snapshot.schemaVersion !== 1 || !snapshot.stores) throw new VzonError('BAD_RECOVERY_SNAPSHOT', 'Unsupported recovery snapshot');
+  validateSnapshot(snapshot);
   const ops = [];
   for (const name of STORE_NAMES) {
-    const records = snapshot.stores[name];
-    if (!Array.isArray(records)) throw new VzonError('BAD_RECOVERY_SNAPSHOT', 'Missing recovery store: ' + name);
-    for (const record of records) {
-      if (!record || typeof record.key !== 'string' || !Object.hasOwn(record, 'value') || (name === 'meta' && record.key === 'wrapKey')) {
-        throw new VzonError('BAD_RECOVERY_SNAPSHOT', 'Invalid recovery record in ' + name);
-      }
+    for (const record of snapshot.stores[name]) {
       let value = record.value;
       if (name === 'meta' && (record.key === 'pickleKey' || record.key.startsWith('history:'))) {
         value = await store.seal(value);
-      } else if (name === 'outbox' && Object.hasOwn(value || {}, 'recoveryContent')) {
+      } else if (name === 'outbox' && Object.hasOwn(value, 'recoveryContent')) {
         value = { ...value, sealed: await store.seal(value.recoveryContent) };
         delete value.recoveryContent;
       }
       ops.push({ store: name, key: record.key, value });
     }
   }
-  // One IndexedDB read-write transaction commits the complete restored state.
+  // All validation and encryption complete before this single IndexedDB transaction.
   await store.batch(ops);
   return true;
 }
