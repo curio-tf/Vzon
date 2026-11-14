@@ -139,6 +139,9 @@ try {
   const outsiderBundle = await signedBundle("outsider", "outsider-phone");
   assert.equal((await publish(aliceToken, { ...aliceBundle, identitySig: "A".repeat(86) })).status, 400,
     "invalid identity signature must not register a device");
+  const mismatchedIdentity = await signedBundle("bob", "alice-phone");
+  assert.equal((await publish(aliceToken, mismatchedIdentity)).body.error, "BAD_IDENTITY_SIGNATURE",
+    "a valid signature for another account/device must not enroll under the authenticated session");
   assert.equal((await publish(aliceToken, aliceBundle)).status, 200);
   assert.equal((await publish(bobToken, bobBundle)).status, 200);
   assert.equal((await publish(bobSecondToken, bobSecondBundle)).status, 200);
