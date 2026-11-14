@@ -14,30 +14,29 @@ async function sha256(bytes) {
 
 function referencedAttachments(stores) {
   const refs = new Map();
+  const add = (id, conversationId, message) => {
+    if (typeof id !== 'string' || !id || typeof conversationId !== 'string' || !conversationId) {
+      fail('BAD_RECOVERY_SNAPSHOT', message);
+    }
+    const prior = refs.get(id);
+    if (prior && prior !== conversationId) {
+      fail('BAD_RECOVERY_SNAPSHOT', 'Attachment ID is referenced from multiple conversations');
+    }
+    refs.set(id, conversationId);
+  };
   for (const record of stores.meta || []) {
     if (!record.key.startsWith('history:')) continue;
     const conversationId = record.key.slice(8);
     for (const message of record.value || []) {
       const content = message?.content;
-      if (!isAttachment(content)) continue;
-      const id = content.blob?.id;
-      if (typeof id !== 'string' || !id) fail('BAD_RECOVERY_SNAPSHOT', 'Attachment history reference is invalid');
-      const prior = refs.get(id);
-      if (prior && prior !== conversationId) fail('BAD_RECOVERY_SNAPSHOT', 'Attachment ID is referenced from multiple conversations');
-      const prior = refs.get(id);
-    if (prior && prior !== conversationId) fail('BAD_RECOVERY_SNAPSHOT', 'Attachment ID is referenced from multiple conversations');
-    refs.set(id, conversationId);
+      if (isAttachment(content)) add(content.blob?.id, conversationId, 'Attachment history reference is invalid');
     }
   }
   for (const record of stores.outbox || []) {
     const content = record.value?.recoveryContent;
-    if (!isAttachment(content)) continue;
-    const id = content.blob?.id;
-    const conversationId = record.value.conversationId;
-    if (typeof id !== 'string' || !id || typeof conversationId !== 'string' || !conversationId) {
-      fail('BAD_RECOVERY_SNAPSHOT', 'Queued attachment reference is invalid');
+    if (isAttachment(content)) {
+      add(content.blob?.id, record.value.conversationId, 'Queued attachment reference is invalid');
     }
-    refs.set(id, conversationId);
   }
   return refs;
 }
