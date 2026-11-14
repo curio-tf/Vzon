@@ -17,8 +17,8 @@ function assertPristineStore(store) {
     }
     for (const name of STORE_NAMES) {
       const keys = await store.keys(name);
-      const permitted = name === 'meta' ? keys.filter((key) => key === 'wrapKey') : keys;
-      if (permitted.length) throw new VzonError('RECOVERY_TARGET_NOT_EMPTY', 'Restore requires a fresh, empty E2EE store');
+      const unexpected = name === 'meta' ? keys.filter((key) => key !== 'wrapKey') : keys;
+      if (unexpected.length) throw new VzonError('RECOVERY_TARGET_NOT_EMPTY', 'Restore requires a fresh, empty E2EE store');
     }
   })();
 }
