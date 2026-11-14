@@ -1,6 +1,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { handleE2EE } from "./e2ee.js";
+import { getAuthenticatedSession, sha256 } from "./session-auth.js";
 
 // Release bundle marker: frontend receipt, presence, and adaptive chat-control updates.
 
@@ -43,18 +44,6 @@ function decodeBase64Url(value) {
   const binary = atob(padded);
   return Uint8Array.from(binary, c => c.charCodeAt(0));
 }
-
-async function sha256(value) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(value)
-  );
-
-  return Array.from(new Uint8Array(digest))
-    .map(b => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
 
 async function deterministicDirectConversationId(userA, userB) {
   // RFC 4122 UUIDv5 using the DNS namespace and a stable, sorted account pair.
@@ -101,41 +90,6 @@ async function readBodyLimited(request, maxBytes) {
     offset += chunk.byteLength;
   }
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-}
-
-async function getAuthenticatedSession(request, env) {
-  const header = request.headers.get("Authorization") || "";
-  if (!header.startsWith("Bearer ")) return null;
-
-  const token = header.slice(7).trim();
-  if (token.length < 20 || token.length > 200) return null;
-
-  const tokenHash = await sha256(token);
-
-  const session = await env.DB.prepare(
-    `SELECT
-       s.id AS sessionId,
-       s.user_id AS userId,
-       s.device_id AS deviceId,
-       u.username,
-       u.display_name AS displayName,
-       d.device_name AS deviceName
-     FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     JOIN devices d ON d.id = s.device_id
-     WHERE s.token_hash = ?
-       AND s.revoked_at IS NULL
-       AND julianday(s.expires_at) > julianday('now')
-     LIMIT 1`
-  ).bind(tokenHash).first();
-
-  if (session) {
-    await env.DB.prepare(
-      "UPDATE sessions SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?"
-    ).bind(session.sessionId).run();
-  }
-
-  return session;
 }
 
 async function isE2EEActiveConversation(DB, conversationId) {
