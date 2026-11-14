@@ -4,6 +4,7 @@ import { VzonError, b64, unb64, te, td, uuid, identityMsg, otkMsg, fallbackMsg }
 import { userFingerprint, safetyNumber, qrPayload, qrMatches } from './safety.js';
 import { encryptAttachment, decryptAttachment } from './attachments.js';
 import { exportRecoveryStoreSnapshot } from './recovery-store.js';
+import { exportRecoveryAttachmentInventory } from './recovery-attachments.js';
 
 export const DEFAULTS = {
   otkBatch: 50,            // one-time keys per upload
@@ -394,8 +395,13 @@ export class E2EEEngine {
   }
 
   /** Export a consistent recovery snapshot while all engine mutations are paused. */
-  snapshotRecoveryState({ attachments = { items: [] } } = {}) {
-    return this._lock(async () => exportRecoveryStoreSnapshot(this.store, { attachments }));
+  snapshotRecoveryState() {
+    return this._lock(async () => {
+      // Capture ciphertext bytes from the authenticated relay while all local
+      // send/receive mutations are paused; never export decrypted media blobs.
+      const attachments = await exportRecoveryAttachmentInventory(this.store, this.transport);
+      return exportRecoveryStoreSnapshot(this.store, { attachments });
+    });
   }
 
   // ---------------- verification ----------------
