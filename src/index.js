@@ -1,19 +1,27 @@
 
 import { DurableObject } from "cloudflare:workers";
+import { handleE2EE } from "./e2ee.js";
+import { getAuthenticatedSession, sha256 } from "./session-auth.js";
 
 // Release bundle marker: frontend receipt, presence, and adaptive chat-control updates.
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, Cache-Control, Pragma"
-};
+// The app and API are served from the same Worker origin. Do not grant arbitrary
+// websites cross-origin access to authenticated API responses.
+function corsHeaders(request) {
+  const origin = request.headers.get("Origin");
+  if (!origin || origin !== new URL(request.url).origin) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, Cache-Control, Pragma",
+    "Vary": "Origin"
+  };
+}
 
 function json(data, status = 200) {
   return Response.json(data, {
     status,
     headers: {
-      ...corsHeaders,
       "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
       "Pragma": "no-cache",
       "Expires": "0"
@@ -36,18 +44,6 @@ function decodeBase64Url(value) {
   const binary = atob(padded);
   return Uint8Array.from(binary, c => c.charCodeAt(0));
 }
-
-async function sha256(value) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(value)
-  );
-
-  return Array.from(new Uint8Array(digest))
-    .map(b => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
 
 async function deterministicDirectConversationId(userA, userB) {
   // RFC 4122 UUIDv5 using the DNS namespace and a stable, sorted account pair.
@@ -96,39 +92,10 @@ async function readBodyLimited(request, maxBytes) {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
-async function getAuthenticatedSession(request, env) {
-  const header = request.headers.get("Authorization") || "";
-  if (!header.startsWith("Bearer ")) return null;
-
-  const token = header.slice(7).trim();
-  if (token.length < 20 || token.length > 200) return null;
-
-  const tokenHash = await sha256(token);
-
-  const session = await env.DB.prepare(
-    `SELECT
-       s.id AS sessionId,
-       s.user_id AS userId,
-       s.device_id AS deviceId,
-       u.username,
-       u.display_name AS displayName,
-       d.device_name AS deviceName
-     FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     JOIN devices d ON d.id = s.device_id
-     WHERE s.token_hash = ?
-       AND s.revoked_at IS NULL
-       AND julianday(s.expires_at) > julianday('now')
-     LIMIT 1`
-  ).bind(tokenHash).first();
-
-  if (session) {
-    await env.DB.prepare(
-      "UPDATE sessions SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?"
-    ).bind(session.sessionId).run();
-  }
-
-  return session;
+async function isE2EEActiveConversation(DB, conversationId) {
+  return !!(await DB.prepare(
+    "SELECT 1 AS active FROM e2ee_conversations WHERE conversation_id = ? AND state = 'active' LIMIT 1"
+  ).bind(conversationId).first());
 }
 
 async function notifyConversationMessage(env, conversationId, senderId, messageId) {
@@ -151,8 +118,17 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
-        headers: corsHeaders
+        headers: corsHeaders(request)
       });
+    }
+
+    // E2EE relay is isolated from legacy message routes and uses the existing session/device auth.
+    if (url.pathname.startsWith("/api/e2ee/")) {
+      const e2eeResponse = await handleE2EE(request, env, async (req, runtime) => {
+        const session = await getAuthenticatedSession(req, runtime);
+        return session ? { userId: session.userId, deviceId: session.deviceId } : null;
+      });
+      if (e2eeResponse) return e2eeResponse;
     }
 
     // Minimal database health check; never disclose internal schema.
@@ -857,6 +833,7 @@ export default {
              WHERE sender_member.conversation_id = c.id
                AND sender_member.user_id = m.sender_id
            )
+             AND NOT EXISTS (SELECT 1 FROM e2ee_conversations ec WHERE ec.conversation_id = c.id AND ec.state = 'active')
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT ?`
         ).bind(session.userId, session.userId, limit).all();
@@ -876,6 +853,7 @@ export default {
         const conversationId = mediaUploadRoute[1];
         const membership = await env.DB.prepare("SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1").bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "This conversation requires the E2EE attachment route." }, 409);
         const length = Number(request.headers.get("Content-Length") || 0);
         if (length > 1500000) return json({ error: "Media upload exceeds the 1 MB limit." }, 413);
         let raw;
@@ -982,6 +960,7 @@ export default {
         const conversationId = existing
           ? existing.id
           : await deterministicDirectConversationId(session.userId, peer.id);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "This conversation requires E2EE messaging." }, 409);
 
         const insertMessage = env.DB.prepare(
           `INSERT INTO messages
@@ -1053,7 +1032,9 @@ export default {
         const media = await env.DB.prepare(
           `SELECT m.file_name AS fileName, m.mime_type AS mimeType, m.data_base64 AS dataBase64, m.byte_size AS byteSize
            FROM media_attachments m JOIN conversation_members cm ON cm.conversation_id = m.conversation_id
-           WHERE m.id = ? AND cm.user_id = ? LIMIT 1`
+           WHERE m.id = ? AND cm.user_id = ?
+             AND NOT EXISTS (SELECT 1 FROM e2ee_conversations ec WHERE ec.conversation_id = m.conversation_id AND ec.state = 'active')
+           LIMIT 1`
         ).bind(mediaDownloadRoute[1], session.userId).first();
         if (!media) return json({ error: "Media not found." }, 404);
         const encoded = String(media.dataBase64 || "");
@@ -1065,7 +1046,7 @@ export default {
         return new Response(bytes, {
           status: 200,
           headers: {
-            ...corsHeaders,
+            ...corsHeaders(request),
             "Content-Type": String(media.mimeType || "application/octet-stream"),
             "Content-Disposition": "inline; filename=\"" + safeName + "\"",
             "X-Vzon-File-Name": encodeURIComponent(safeName),
@@ -1090,6 +1071,7 @@ export default {
           "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
         ).bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "Legacy receipts are disabled for E2EE conversations." }, 409);
         const body = await request.json();
         const status = body?.status;
         const messageIds = Array.isArray(body?.messageIds)
@@ -1136,6 +1118,7 @@ export default {
           "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
         ).bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "Legacy history is disabled for E2EE conversations." }, 409);
 
         const rawLimit = Number(url.searchParams.get("limit") || 50);
         const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
@@ -1218,6 +1201,7 @@ export default {
           "SELECT 1 AS allowed FROM conversation_members WHERE conversation_id = ? AND user_id = ? LIMIT 1"
         ).bind(conversationId, session.userId).first();
         if (!membership) return json({ error: "Conversation not found." }, 404);
+        if (await isE2EEActiveConversation(env.DB, conversationId)) return json({ error: "Legacy message sending is disabled for E2EE conversations." }, 409);
 
         const declaredLength = Number(request.headers.get("Content-Length") || 0);
         if (declaredLength > 140000) return json({ error: "Message is too large." }, 413);
@@ -1330,7 +1314,7 @@ export default {
     if (url.pathname === "/ws") {
       return new Response("WebSocket relay is disabled. Use authenticated message APIs.", {
         status: 410,
-        headers: corsHeaders
+        headers: corsHeaders(request)
       });
     }
 
