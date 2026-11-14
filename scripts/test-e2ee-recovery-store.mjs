@@ -66,4 +66,21 @@ assert.deepEqual(await target.get("sessions", "peer:device"), [{ pickle: "olm-se
 assert.deepEqual(await target.get("trust", "peer"), { devices: { device: { ed25519: "pub" } } });
 await assert.rejects(() => importRecoveryStoreSnapshot(target, snapshot), { code: "RECOVERY_TARGET_NOT_EMPTY" });
 
+
+const duplicateSnapshot = structuredClone(snapshot);
+duplicateSnapshot.stores.sessions.push({ ...duplicateSnapshot.stores.sessions[0] });
+const invalidTarget = new MemoryStore();
+await invalidTarget.initialize();
+await assert.rejects(() => importRecoveryStoreSnapshot(invalidTarget, duplicateSnapshot), { code: "BAD_RECOVERY_SNAPSHOT" });
+assert.deepEqual(await invalidTarget.keys("account"), []);
+
+const missingAttachment = structuredClone(snapshot);
+missingAttachment.stores.meta.find((record) => record.key === "history:conversation-1").value[0].content = {
+  type: "attachment", descriptor: { v: 1, key: "key", iv: "iv", size: 10 }, blob: { id: "blob-missing" }
+};
+const attachmentTarget = new MemoryStore();
+await attachmentTarget.initialize();
+await assert.rejects(() => importRecoveryStoreSnapshot(attachmentTarget, missingAttachment), { code: "BAD_RECOVERY_SNAPSHOT" });
+assert.deepEqual(await attachmentTarget.keys("account"), []);
+
 console.log("E2EE recovery store snapshot/restore tests passed");
