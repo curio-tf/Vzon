@@ -3,6 +3,7 @@
 import { VzonError, b64, unb64, te, td, uuid, identityMsg, otkMsg, fallbackMsg } from './util.js';
 import { userFingerprint, safetyNumber, qrPayload, qrMatches } from './safety.js';
 import { encryptAttachment, decryptAttachment } from './attachments.js';
+import { exportRecoveryStoreSnapshot } from './recovery-store.js';
 
 export const DEFAULTS = {
   otkBatch: 50,            // one-time keys per upload
@@ -390,6 +391,11 @@ export class E2EEEngine {
       if (SECURITY.has(e.code)) { this.emit({ type: 'security', code: e.code, id: m.id }); return { ack: false }; }
       this.emit({ type: 'warn', text: `could not process ${m.id}: ${e.message}` }); return { ack: false }; // transient: stays queued
     } finally { this._free(sessions); }
+  }
+
+  /** Export a consistent recovery snapshot while all engine mutations are paused. */
+  snapshotRecoveryState({ attachments = { items: [] } } = {}) {
+    return this._lock(async () => exportRecoveryStoreSnapshot(this.store, { attachments }));
   }
 
   // ---------------- verification ----------------
