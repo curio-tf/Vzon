@@ -49,6 +49,7 @@ for (const file of [
   "public/e2ee/app-bridge.js",
   "public/e2ee/recovery-archive.js",
   "public/e2ee/recovery-store.js",
+  "public/e2ee/recovery-attachments.js",
   "public/e2ee/pkg/vzon_olm_wasm.js"
 ]) {
   const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
