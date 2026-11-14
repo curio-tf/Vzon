@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { exportRecoveryStoreSnapshot, importRecoveryStoreSnapshot } from "../public/e2ee/recovery-store.js";
+
+class MemoryStore {
+  constructor() {
+    this.data = new Map();
+    this.wrapKey = null;
+  }
+  map(name) { if (!this.data.has(name)) this.data.set(name, new Map()); return this.data.get(name); }
+  async keys(name) { return [...this.map(name).keys()]; }
+  async get(name, key) { return this.map(name).get(key) ?? null; }
+  async batch(ops) {
+    for (const op of ops) {
+      if (op.delete) this.map(op.store).delete(op.key);
+      else this.map(op.store).set(op.key, op.value);
+    }
+  }
+  async initialize() {
+    this.wrapKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    await this.batch([{ store: "meta", key: "wrapKey", value: this.wrapKey }]);
+  }
+  async seal(value) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, this.wrapKey, bytes));
+    const combined = new Uint8Array(iv.length + ciphertext.length);
+    combined.set(iv);
+    combined.set(ciphertext, iv.length);
+    return Buffer.from(combined).toString("base64");
+  }
+  async unseal(value) {
+    const combined = new Uint8Array(Buffer.from(value, "base64"));
+    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: combined.slice(0, 12) }, this.wrapKey, combined.slice(12));
+    return JSON.parse(new TextDecoder().decode(plaintext));
+  }
+}
+
+const source = new MemoryStore();
+await source.initialize();
+await source.batch([
+  { store: "meta", key: "pickleKey", value: await source.seal({ k: "a1".repeat(32) }) },
+  { store: "meta", key: "history:conversation-1", value: await source.seal([{ id: "m1", content: { type: "text", text: "private history" } }]) },
+  { store: "meta", key: "seen", value: ["env-1"] },
+  { store: "meta", key: "sids", value: ["sid-1"] },
+  { store: "account", key: "self", value: "olm-account-pickle" },
+  { store: "sessions", key: "peer:device", value: [{ pickle: "olm-session-pickle", lastUsed: 10 }] },
+  { store: "outbox", key: "msg-1", value: { clientMsgId: "msg-1", sealed: await source.seal({ type: "text", text: "queued secret" }), envelopes: [] } },
+  { store: "trust", key: "peer", value: { devices: { device: { ed25519: "pub" } } } }
+]);
+
+const snapshot = await exportRecoveryStoreSnapshot(source);
+assert.equal(snapshot.schemaVersion, 1);
+assert.equal(snapshot.stores.meta.some((record) => record.key === "wrapKey"), false);
+assert.deepEqual(snapshot.stores.meta.find((record) => record.key === "history:conversation-1").value, [{ id: "m1", content: { type: "text", text: "private history" } }]);
+assert.equal(snapshot.stores.outbox[0].value.recoveryContent.text, "queued secret");
+
+const target = new MemoryStore();
+await target.initialize();
+await importRecoveryStoreSnapshot(target, snapshot);
+assert.notEqual(await target.get("meta", "pickleKey"), await source.get("meta", "pickleKey"));
+assert.deepEqual(await target.unseal(await target.get("meta", "pickleKey")), { k: "a1".repeat(32) });
+assert.deepEqual(await target.unseal(await target.get("meta", "history:conversation-1")), [{ id: "m1", content: { type: "text", text: "private history" } }]);
+assert.deepEqual(await target.unseal((await target.get("outbox", "msg-1")).sealed), { type: "text", text: "queued secret" });
+assert.equal((await target.get("account", "self")), "olm-account-pickle");
+assert.deepEqual(await target.get("sessions", "peer:device"), [{ pickle: "olm-session-pickle", lastUsed: 10 }]);
+assert.deepEqual(await target.get("trust", "peer"), { devices: { device: { ed25519: "pub" } } });
+await assert.rejects(() => importRecoveryStoreSnapshot(target, snapshot), { code: "RECOVERY_TARGET_NOT_EMPTY" });
+
+console.log("E2EE recovery store snapshot/restore tests passed");
