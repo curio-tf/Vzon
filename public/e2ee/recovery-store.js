@@ -134,6 +134,11 @@ export async function exportRecoveryStoreSnapshot(store, { attachments = { items
       stores[name].push({ key, value });
     }
   }
+  // An account that has not received any envelopes yet has no replay rows.
+  // Represent those valid empty registries explicitly in the portable snapshot.
+  for (const key of ['seen', 'sids']) {
+    if (!stores.meta.some((record) => record.key === key)) stores.meta.push({ key, value: [] });
+  }
   const snapshot = { schemaVersion: 1, stores, attachments };
   validateSnapshot(snapshot);
   return snapshot;
