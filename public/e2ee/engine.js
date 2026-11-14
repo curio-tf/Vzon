@@ -439,9 +439,13 @@ export class E2EEEngine {
     });
   }
   /** Delete all local E2EE state (use after this device was revoked, or on logout-and-forget). */
-  async wipeLocal() {
-    const ops = [];
-    for (const s of ['meta', 'account', 'sessions', 'outbox', 'trust']) for (const k of await this.store.keys(s)) ops.push({ store: s, key: k, delete: true });
-    await this.store.batch(ops);
+  wipeLocal() {
+    return this._lock(async () => {
+      const ops = [];
+      for (const s of ['meta', 'account', 'sessions', 'outbox', 'trust']) {
+        for (const k of await this.store.keys(s)) ops.push({ store: s, key: k, delete: true });
+      }
+      await this.store.batch(ops);
+    });
   }
 }
