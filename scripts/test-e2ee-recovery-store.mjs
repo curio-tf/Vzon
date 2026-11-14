@@ -45,8 +45,8 @@ await source.batch([
   { store: "meta", key: "sids", value: ["sid-1"] },
   { store: "account", key: "self", value: "olm-account-pickle" },
   { store: "sessions", key: "peer:device", value: [{ pickle: "olm-session-pickle", lastUsed: 10 }] },
-  { store: "outbox", key: "msg-1", value: { clientMsgId: "msg-1", sealed: await source.seal({ type: "text", text: "queued secret" }), envelopes: [] } },
-  { store: "trust", key: "peer", value: { devices: { device: { ed25519: "pub" } } } }
+  { store: "outbox", key: "msg-1", value: { clientMsgId: "msg-1", conversationId: "conversation-1", memberUserIds: ["user-1", "peer"], sealed: await source.seal({ type: "text", text: "queued secret" }), envelopes: [], createdAt: 1, attempts: 0, status: "pending", lastError: null } },
+  { store: "trust", key: "peer", value: { devices: { device: { ed25519: "pub", curve25519: "curve" } }, verifiedNumber: null } }
 ]);
 
 const snapshot = await exportRecoveryStoreSnapshot(source);
@@ -64,7 +64,7 @@ assert.deepEqual(await target.unseal(await target.get("meta", "history:conversat
 assert.deepEqual(await target.unseal((await target.get("outbox", "msg-1")).sealed), { type: "text", text: "queued secret" });
 assert.equal((await target.get("account", "self")), "olm-account-pickle");
 assert.deepEqual(await target.get("sessions", "peer:device"), [{ pickle: "olm-session-pickle", lastUsed: 10 }]);
-assert.deepEqual(await target.get("trust", "peer"), { devices: { device: { ed25519: "pub" } } });
+assert.deepEqual(await target.get("trust", "peer"), { devices: { device: { ed25519: "pub", curve25519: "curve" } } });
 await assert.rejects(() => importRecoveryStoreSnapshot(target, snapshot), { code: "RECOVERY_TARGET_NOT_EMPTY" });
 
 
