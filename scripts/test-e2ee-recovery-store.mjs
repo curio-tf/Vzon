@@ -64,7 +64,7 @@ assert.deepEqual(await target.unseal(await target.get("meta", "history:conversat
 assert.deepEqual(await target.unseal((await target.get("outbox", "msg-1")).sealed), { type: "text", text: "queued secret" });
 assert.equal((await target.get("account", "self")), "olm-account-pickle");
 assert.deepEqual(await target.get("sessions", "peer:device"), [{ pickle: "olm-session-pickle", lastUsed: 10 }]);
-assert.deepEqual(await target.get("trust", "peer"), { devices: { device: { ed25519: "pub", curve25519: "curve" } } });
+assert.deepEqual(await target.get("trust", "peer"), { devices: { device: { ed25519: "pub", curve25519: "curve" } }, verifiedNumber: null });
 await assert.rejects(() => importRecoveryStoreSnapshot(target, snapshot), { code: "RECOVERY_TARGET_NOT_EMPTY" });
 
 
