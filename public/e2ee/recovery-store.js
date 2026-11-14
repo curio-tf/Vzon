@@ -162,5 +162,7 @@ export async function importRecoveryStoreSnapshot(store, snapshot) {
   }
   // All validation and encryption complete before this single IndexedDB transaction.
   await store.batch(ops);
-  return true;
+  // Media storage is separate from the five E2EE IndexedDB stores; hand the
+  // validated ciphertext inventory back to the restore coordinator explicitly.
+  return { attachments: snapshot.attachments };
 }
