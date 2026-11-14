@@ -168,7 +168,7 @@ export async function handleE2EE(request, env, authenticate) {
         const activeConversation = await DB.prepare(`SELECT 1 AS ok
           FROM e2ee_conversations ec
           JOIN conversation_members cm ON cm.conversation_id=ec.conversation_id
-          WHERE cm.user_id=? AND ec.state='active'
+          WHERE cm.user_id=? AND ec.state IN ('pending','active')
           LIMIT 1`).bind(me.userId).first();
         if (activeConversation) return error(409, "E2EE_DEVICE_LINK_REQUIRED");
         const count = await DB.prepare("SELECT COUNT(*) AS n FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL").bind(me.userId).first();
