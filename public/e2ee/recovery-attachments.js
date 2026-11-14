@@ -71,9 +71,12 @@ export async function exportRecoveryAttachmentInventory(store, transport) {
   return { items };
 }
 
-function openRecoveryMediaDb(idb) {
+function openRecoveryMediaDb(idb, namespace = 'default') {
+  if (typeof namespace !== 'string' || !namespace || namespace.length > 256) {
+    fail('RECOVERY_ATTACHMENTS_UNAVAILABLE', 'Recovery media namespace is invalid');
+  }
   return new Promise((resolve, reject) => {
-    const request = idb.open(DB_NAME, 1);
+    const request = idb.open(`${DB_NAME}:${namespace}`, 1);
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME, { keyPath: 'id' });
@@ -85,7 +88,7 @@ function openRecoveryMediaDb(idb) {
 }
 
 /** Validate all bytes before writing; one transaction installs the complete ciphertext set. */
-export async function restoreRecoveryAttachmentInventory(attachments, { indexedDB = globalThis.indexedDB } = {}) {
+export async function restoreRecoveryAttachmentInventory(attachments, { indexedDB = globalThis.indexedDB, namespace = 'default' } = {}) {
   if (!indexedDB || !attachments || !Array.isArray(attachments.items)) {
     fail('RECOVERY_ATTACHMENTS_UNAVAILABLE', 'Recovery media storage is unavailable');
   }
@@ -101,7 +104,7 @@ export async function restoreRecoveryAttachmentInventory(attachments, { indexedD
     seen.add(item.id);
     prepared.push({ id: item.id, conversationId: item.conversationId, ciphertext: new Blob([item.ciphertext], { type: 'application/octet-stream' }), sha256: item.sha256, restoredAt: Date.now() });
   }
-  const db = await openRecoveryMediaDb(indexedDB);
+  const db = await openRecoveryMediaDb(indexedDB, namespace);
   try {
     await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -116,7 +119,7 @@ export async function restoreRecoveryAttachmentInventory(attachments, { indexedD
 }
 
 /** Read a previously restored ciphertext blob; callers must still authenticate/decrypt it. */
-export async function readRecoveryAttachmentCiphertext(id, conversationId, { indexedDB = globalThis.indexedDB } = {}) {
+export async function readRecoveryAttachmentCiphertext(id, conversationId, { indexedDB = globalThis.indexedDB, namespace = 'default' } = {}) {
   if (!indexedDB) return null;
   const db = await openRecoveryMediaDb(indexedDB);
   try {
