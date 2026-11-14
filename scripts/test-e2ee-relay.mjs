@@ -154,6 +154,16 @@ try {
 
   const firstConsent = await consent(aliceToken, "approve");
   assert.equal(firstConsent.body.state, "pending", "one member's approval must not activate E2EE");
+
+  // A device must not appear after a member has already approved a pending
+  // conversation, otherwise that approval would silently cover a new identity.
+  const aliceLateToken = addDevice("alice", "alice-late-device");
+  const aliceLateBundle = await signedBundle("alice", "alice-late-device");
+  assert.equal((await publish(aliceLateToken, aliceLateBundle)).body.error, "E2EE_DEVICE_LINK_REQUIRED",
+    "new devices require explicit linking while any E2EE conversation is pending");
+  assert.equal(db.prepare("SELECT 1 AS ok FROM e2ee_devices WHERE user_id='alice' AND device_id='alice-late-device'").get(), undefined,
+    "rejected pending enrollment must not leave a partial E2EE identity");
+
   assert.equal((await call(aliceToken, "/messages/send", {
     method: "POST", body: { conversationId: "c1", clientMsgId: "premature", envelopes: [envelope("bob", "bob-phone")] }
   })).body.error, "E2EE_NOT_ACTIVE");
@@ -161,14 +171,9 @@ try {
   assert.equal(secondConsent.body.state, "active", "all member approvals and device readiness activate E2EE");
   assert.equal((await consent(aliceToken, "approve")).body.error, "E2EE_ALREADY_ACTIVE");
 
-  // Existing enrolled devices can refresh prekeys, but a newly authenticated
-  // account device cannot silently join already-active E2EE conversations.
-  const aliceLateToken = addDevice("alice", "alice-late-device");
-  const aliceLateBundle = await signedBundle("alice", "alice-late-device");
+  // The same fail-closed rule remains in force after activation.
   assert.equal((await publish(aliceLateToken, aliceLateBundle)).body.error, "E2EE_DEVICE_LINK_REQUIRED",
-    "new devices require an explicit secure linking/re-verification flow after E2EE activation");
-  assert.equal(db.prepare("SELECT 1 AS ok FROM e2ee_devices WHERE user_id='alice' AND device_id='alice-late-device'").get(), undefined,
-    "rejected late enrollment must not leave a partially registered E2EE identity");
+    "new devices cannot silently join already-active E2EE conversations");
   assert.equal((await publish(aliceToken, aliceBundle)).status, 200,
     "an already-enrolled device may idempotently republish its unchanged identity");
   assert.equal((await publish(aliceToken, await signedBundle("alice", "alice-phone"))).body.error,
