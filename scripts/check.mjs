@@ -47,6 +47,7 @@ for (const file of [
   "public/e2ee/transport-http.js",
   "public/e2ee/engine.js",
   "public/e2ee/app-bridge.js",
+  "public/e2ee/recovery-archive.js",
   "public/e2ee/pkg/vzon_olm_wasm.js"
 ]) {
   const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
@@ -70,6 +71,13 @@ if (relayIntegration.status !== 0) {
   fail("E2EE D1 relay integration test failed:\n" + relayIntegration.stderr + relayIntegration.stdout);
 } else if (!process.exitCode) {
   console.log(relayIntegration.stdout.trim());
+}
+
+const recoveryArchiveTest = spawnSync(process.execPath, ["scripts/test-e2ee-recovery-archive.mjs"], { encoding: "utf8" });
+if (recoveryArchiveTest.status !== 0) {
+  fail("E2EE recovery archive test failed:\\n" + recoveryArchiveTest.stderr + recoveryArchiveTest.stdout);
+} else if (!process.exitCode) {
+  console.log(recoveryArchiveTest.stdout.trim());
 }
 
 const e2eeCheck = spawnSync(
