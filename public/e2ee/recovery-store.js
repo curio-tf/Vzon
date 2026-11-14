@@ -96,27 +96,37 @@ function validateSnapshot(snapshot) {
   }
 
   if (!isObject(snapshot.attachments) || !Array.isArray(snapshot.attachments.items)) bad('Attachment ciphertext inventory is required');
-  const attachmentIds = new Set();
+  const attachmentById = new Map();
   for (const item of snapshot.attachments.items) {
-    if (!isObject(item) || typeof item.id !== 'string' || !item.id || attachmentIds.has(item.id) ||
+    if (!isObject(item) || typeof item.id !== 'string' || !item.id || attachmentById.has(item.id) ||
         typeof item.conversationId !== 'string' || !ID.test(item.conversationId) ||
         !(item.ciphertext instanceof Uint8Array) || item.ciphertext.length < 1 || item.ciphertext.length > 1024 * 1024 + 16 ||
         typeof item.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(item.sha256)) {
       bad('Invalid or duplicate attachment ciphertext record');
     }
-    attachmentIds.add(item.id);
+    attachmentById.set(item.id, item.conversationId);
   }
-  const referenced = new Set();
-  const inspectContent = (content) => {
+  const referenced = new Map();
+  const inspectContent = (content, conversationId) => {
     if (content?.type === 'attachment') {
       const id = content.blob?.id;
-      if (typeof id !== 'string' || !id) bad('Attachment message has no valid blob reference');
-      referenced.add(id);
+      if (typeof id !== 'string' || !id || !ID.test(conversationId || '')) bad('Attachment message has no valid blob reference');
+      const priorConversation = referenced.get(id);
+      if (priorConversation && priorConversation !== conversationId) bad('Attachment ID is referenced from multiple conversations');
+      referenced.set(id, conversationId);
     }
   };
-  for (const list of records.meta.values()) if (Array.isArray(list)) for (const item of list) inspectContent(item?.content);
-  for (const value of records.outbox.values()) if (value?.recoveryContent) inspectContent(value.recoveryContent);
-  for (const id of referenced) if (!attachmentIds.has(id)) bad('Missing ciphertext for referenced attachment: ' + id);
+  for (const [key, list] of records.meta) {
+    if (!key.startsWith('history:') || !Array.isArray(list)) continue;
+    const conversationId = key.slice(8);
+    for (const item of list) inspectContent(item?.content, conversationId);
+  }
+  for (const value of records.outbox.values()) {
+    if (value?.recoveryContent) inspectContent(value.recoveryContent, value.conversationId);
+  }
+  for (const [id, conversationId] of referenced) {
+    if (attachmentById.get(id) !== conversationId) bad('Missing ciphertext or conversation mismatch for attachment: ' + id);
+  }
   return records;
 }
 
