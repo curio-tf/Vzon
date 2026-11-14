@@ -160,6 +160,17 @@ export async function handleE2EE(request, env, authenticate) {
         .bind(me.userId, me.deviceId).first();
       if (existing && (existing.revoked_at || existing.ed25519 !== body.ed25519 || existing.curve25519 !== body.curve25519)) return error(409, "DEVICE_IDENTITY_IMMUTABLE");
       if (!existing) {
+        // A device appearing after a conversation is active must not silently
+        // become a newly trusted recipient. Until the explicit device-linking
+        // and re-verification flow exists, fail closed for accounts with any
+        // active E2EE conversation. Existing enrolled devices may republish
+        // their unchanged identity and replenish prekeys.
+        const activeConversation = await DB.prepare(`SELECT 1 AS ok
+          FROM e2ee_conversations ec
+          JOIN conversation_members cm ON cm.conversation_id=ec.conversation_id
+          WHERE cm.user_id=? AND ec.state='active'
+          LIMIT 1`).bind(me.userId).first();
+        if (activeConversation) return error(409, "E2EE_DEVICE_LINK_REQUIRED");
         const count = await DB.prepare("SELECT COUNT(*) AS n FROM e2ee_devices WHERE user_id=? AND revoked_at IS NULL").bind(me.userId).first();
         if (count.n >= 20) return error(429, "DEVICE_LIMIT");
         await DB.prepare("INSERT INTO e2ee_devices(user_id,device_id,ed25519,curve25519,identity_sig) VALUES(?,?,?,?,?)")
