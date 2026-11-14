@@ -1,4 +1,5 @@
 import { VzonError } from './util.js';
+import { restoreRecoveryAttachmentInventory } from './recovery-attachments.js';
 
 const STORE_NAMES = ['meta', 'account', 'sessions', 'outbox', 'trust'];
 const ID = /^[A-Za-z0-9._-]{1,128}$/;
@@ -98,7 +99,9 @@ function validateSnapshot(snapshot) {
   const attachmentIds = new Set();
   for (const item of snapshot.attachments.items) {
     if (!isObject(item) || typeof item.id !== 'string' || !item.id || attachmentIds.has(item.id) ||
-        !(item.ciphertext instanceof Uint8Array) || item.ciphertext.length < 1 || item.ciphertext.length > 1024 * 1024 + 16) {
+        typeof item.conversationId !== 'string' || !ID.test(item.conversationId) ||
+        !(item.ciphertext instanceof Uint8Array) || item.ciphertext.length < 1 || item.ciphertext.length > 1024 * 1024 + 16 ||
+        typeof item.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(item.sha256)) {
       bad('Invalid or duplicate attachment ciphertext record');
     }
     attachmentIds.add(item.id);
@@ -160,9 +163,13 @@ export async function importRecoveryStoreSnapshot(store, snapshot) {
       ops.push({ store: name, key: record.key, value });
     }
   }
-  // All validation and encryption complete before this single IndexedDB transaction.
+  // Install and integrity-check ciphertext media before committing E2EE records.
+  // A media failure therefore leaves the fresh E2EE target untouched. If the
+  // subsequent E2EE transaction fails, only unreachable encrypted blobs remain.
+  const attachmentRestore = snapshot.attachments.items.length
+    ? await restoreRecoveryAttachmentInventory(snapshot.attachments)
+    : { restored: 0 };
+  // All E2EE validation and re-sealing complete before this single transaction.
   await store.batch(ops);
-  // Media storage is separate from the five E2EE IndexedDB stores; hand the
-  // validated ciphertext inventory back to the restore coordinator explicitly.
-  return { attachments: snapshot.attachments };
+  return { attachments: snapshot.attachments, attachmentRestore };
 }
