@@ -865,7 +865,9 @@ async function loadVzonE2EEAttachment(c,message,conversationId){
  if(!message?.e2eeAttachment||message.url||message.e2eeLoading||!vzonE2EERuntime)return;
  message.e2eeLoading=true;
  try{
-  const bytes=await vzonE2EERuntime.engine.downloadAttachment({blob:{id:message.e2eeBlobId},descriptor:message.e2eeDescriptor},id=>vzonE2EERuntime.transport.downloadAttachment(conversationId,id));
+  const recoveryMedia=await import('/e2ee/recovery-attachments.js');
+  const cachedCiphertext=await recoveryMedia.readRecoveryAttachmentCiphertext(message.e2eeBlobId,conversationId).catch(error=>{console.warn('Restored attachment cache check failed:',error);return null});
+  const bytes=await vzonE2EERuntime.engine.downloadAttachment({blob:{id:message.e2eeBlobId},descriptor:message.e2eeDescriptor},id=>cachedCiphertext||vzonE2EERuntime.transport.downloadAttachment(conversationId,id));
   const allowed=/^(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mpeg|mp4|wav|aac|3gpp)|video\/(mp4|webm|quicktime)|application\/(pdf|zip|octet-stream)|text\/plain)$/i;
   const mime=allowed.test(message.mime)?message.mime:'application/octet-stream',url=URL.createObjectURL(new Blob([bytes],{type:mime}));
   message.url=url;if(message.type==='sticker')message.stickerUrl=url;message.mediaError='';
