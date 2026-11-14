@@ -57,7 +57,8 @@ assert.equal(snapshot.stores.outbox[0].value.recoveryContent.text, "queued secre
 
 const target = new MemoryStore();
 await target.initialize();
-await importRecoveryStoreSnapshot(target, snapshot);
+const restoreResult = await importRecoveryStoreSnapshot(target, snapshot);
+assert.deepEqual(restoreResult.attachments, { items: [] });
 assert.notEqual(await target.get("meta", "pickleKey"), await source.get("meta", "pickleKey"));
 assert.deepEqual(await target.unseal(await target.get("meta", "pickleKey")), { k: "a1".repeat(32) });
 assert.deepEqual(await target.unseal(await target.get("meta", "history:conversation-1")), [{ id: "m1", content: { type: "text", text: "private history" } }]);
