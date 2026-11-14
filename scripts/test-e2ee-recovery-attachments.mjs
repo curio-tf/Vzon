@@ -21,7 +21,7 @@ class FakeIndexedDB {
       const fresh = !db;
       if (!db) {
         db = {
-          objectStoreNames: new Set(),
+          objectStoreNames: Object.assign(new Set(), { contains(name) { return this.has(name); } }),
           stores: new Map(),
           close() {},
           createObjectStore: (storeName, options) => {
