@@ -40,9 +40,7 @@ function referencedAttachments(stores) {
 
 /** Download every referenced attachment as ciphertext while the engine mutation lock is held. */
 export async function exportRecoveryAttachmentInventory(store, transport) {
-  if (!store || !transport || typeof transport.downloadAttachment !== 'function') {
-    fail('RECOVERY_ATTACHMENTS_UNAVAILABLE', 'Attachment backup requires the authenticated E2EE transport');
-  }
+  if (!store) fail('RECOVERY_ATTACHMENTS_UNAVAILABLE', 'E2EE store is unavailable');
   const stores = { meta: [], outbox: [] };
   for (const key of await store.keys('meta')) {
     if (!String(key).startsWith('history:')) continue;
@@ -55,6 +53,10 @@ export async function exportRecoveryAttachmentInventory(store, transport) {
     stores.outbox.push({ key, value: { ...value, recoveryContent: content } });
   }
   const refs = referencedAttachments(stores);
+  if (!refs.size) return { items: [] };
+  if (!transport || typeof transport.downloadAttachment !== 'function') {
+    fail('RECOVERY_ATTACHMENTS_UNAVAILABLE', 'Attachment backup requires the authenticated E2EE transport');
+  }
   const items = [];
   for (const [id, conversationId] of refs) {
     const ciphertext = await transport.downloadAttachment(conversationId, id);
