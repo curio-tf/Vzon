@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { exportRecoveryStoreSnapshot, importRecoveryStoreSnapshot } from "../public/e2ee/recovery-store.js";
+import { E2EEEngine } from "../public/e2ee/engine.js";
 
 class MemoryStore {
   constructor() {
@@ -66,6 +67,21 @@ assert.deepEqual(await target.get("sessions", "peer:device"), [{ pickle: "olm-se
 assert.deepEqual(await target.get("trust", "peer"), { devices: { device: { ed25519: "pub" } } });
 await assert.rejects(() => importRecoveryStoreSnapshot(target, snapshot), { code: "RECOVERY_TARGET_NOT_EMPTY" });
 
+
+
+// Snapshot waits for in-flight engine mutations instead of reading a mixed state.
+const engine = new E2EEEngine({ wasm: {}, store: source, transport: {}, userId: "user-1", deviceId: "device-1", conversationId: "conversation-1" });
+let releaseMutation;
+const mutationGate = new Promise((resolve) => { releaseMutation = resolve; });
+const mutation = engine._lock(() => mutationGate);
+let snapshotFinished = false;
+const consistentSnapshotPromise = engine.snapshotRecoveryState().then((value) => { snapshotFinished = true; return value; });
+await Promise.resolve();
+assert.equal(snapshotFinished, false);
+releaseMutation();
+await mutation;
+const consistentSnapshot = await consistentSnapshotPromise;
+assert.equal(consistentSnapshot.schemaVersion, 1);
 
 const duplicateSnapshot = structuredClone(snapshot);
 duplicateSnapshot.stores.sessions.push({ ...duplicateSnapshot.stores.sessions[0] });
