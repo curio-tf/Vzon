@@ -177,7 +177,7 @@ export async function importRecoveryStoreSnapshot(store, snapshot) {
   // A media failure therefore leaves the fresh E2EE target untouched. If the
   // subsequent E2EE transaction fails, only unreachable encrypted blobs remain.
   const attachmentRestore = snapshot.attachments.items.length
-    ? await restoreRecoveryAttachmentInventory(snapshot.attachments)
+    ? await restoreRecoveryAttachmentInventory(snapshot.attachments, { namespace: store.db?.name || 'default' })
     : { restored: 0 };
   // All E2EE validation and re-sealing complete before this single transaction.
   await store.batch(ops);
