@@ -89,6 +89,13 @@ if (recoveryStoreTest.status !== 0) {
   console.log(recoveryStoreTest.stdout.trim());
 }
 
+const recoveryAttachmentsTest = spawnSync(process.execPath, ["scripts/test-e2ee-recovery-attachments.mjs"], { encoding: "utf8" });
+if (recoveryAttachmentsTest.status !== 0) {
+  fail("E2EE recovery attachment test failed:\\n" + recoveryAttachmentsTest.stderr + recoveryAttachmentsTest.stdout);
+} else if (!process.exitCode) {
+  console.log(recoveryAttachmentsTest.stdout.trim());
+}
+
 const e2eeCheck = spawnSync(
   process.execPath,
   ["--check", "e2ee-poc/quickstart.mjs"],
