@@ -121,7 +121,7 @@ export async function restoreRecoveryAttachmentInventory(attachments, { indexedD
 /** Read a previously restored ciphertext blob; callers must still authenticate/decrypt it. */
 export async function readRecoveryAttachmentCiphertext(id, conversationId, { indexedDB = globalThis.indexedDB, namespace = 'default' } = {}) {
   if (!indexedDB) return null;
-  const db = await openRecoveryMediaDb(indexedDB);
+  const db = await openRecoveryMediaDb(indexedDB, namespace);
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
