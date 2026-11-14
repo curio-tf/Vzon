@@ -78,10 +78,20 @@ assert.equal(inventory.items.length, 2);
 assert.match(inventory.items[0].sha256, /^[0-9a-f]{64}$/);
 
 const indexedDB = new FakeIndexedDB();
-const restored = await restoreRecoveryAttachmentInventory(inventory, { indexedDB });
+const restored = await restoreRecoveryAttachmentInventory(inventory, { indexedDB, namespace: 'device-A' });
 assert.deepEqual(restored, { restored: 2 });
-assert.deepEqual(await readRecoveryAttachmentCiphertext('blob-1', 'conversation-1', { indexedDB }), bytesById.get('blob-1'));
-assert.equal(await readRecoveryAttachmentCiphertext('blob-1', 'wrong-conversation', { indexedDB }), null);
+assert.deepEqual(await readRecoveryAttachmentCiphertext('blob-1', 'conversation-1', { indexedDB, namespace: 'device-A' }), bytesById.get('blob-1'));
+assert.equal(await readRecoveryAttachmentCiphertext('blob-1', 'wrong-conversation', { indexedDB, namespace: 'device-A' }), null);
+// A second restored device may reuse an attachment ID without overwriting the first device's media.
+const deviceBBytes = new Uint8Array([5, 6, 7]);
+const deviceBInventory = { items: [{ id: 'blob-1', conversationId: 'conversation-B', ciphertext: deviceBBytes, sha256: await (async () => {
+  const digest = await crypto.subtle.digest('SHA-256', deviceBBytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+})() }] };
+await restoreRecoveryAttachmentInventory(deviceBInventory, { indexedDB, namespace: 'device-B' });
+assert.deepEqual(await readRecoveryAttachmentCiphertext('blob-1', 'conversation-1', { indexedDB, namespace: 'device-A' }), bytesById.get('blob-1'));
+assert.deepEqual(await readRecoveryAttachmentCiphertext('blob-1', 'conversation-B', { indexedDB, namespace: 'device-B' }), deviceBBytes);
+assert.equal(await readRecoveryAttachmentCiphertext('blob-1', 'conversation-1', { indexedDB }), null);
 
 const corrupted = structuredClone(inventory);
 corrupted.items[0].ciphertext[0] ^= 0xff;
