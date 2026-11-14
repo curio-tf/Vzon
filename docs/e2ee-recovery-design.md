@@ -24,6 +24,8 @@ V.ZON currently has distinct key domains:
 
 These are not interchangeable. Exporting the account ECDSA key as if it were the Olm identity would be incorrect. The non-exportable local wrapping key must never be copied into the archive.
 
+Confirmed current E2EE IndexedDB stores are exactly `meta`, `account`, `sessions`, `outbox`, and `trust`. The `meta` store currently holds the sealed pickle key, sealed `history:<conversationId>` records, and plaintext `seen` / `sids` replay registries. Account and session values are Olm pickles under the pickle key. Outbox entries contain message content sealed with the local wrapping key plus already-generated ciphertext envelopes. This inventory must be updated whenever a new store or key is introduced.
+
 ## 3. Recovery archive envelope (proposed v1)
 
 The archive is a binary-safe, versioned envelope with a small public header and authenticated encrypted payload.
@@ -44,7 +46,7 @@ Encrypted payload:
 - attachment descriptors and references, plus any ciphertext blobs not guaranteed to remain retrievable;
 - integrity manifest with record counts and hashes of included ciphertext/blob objects.
 
-The archive must not contain the old browser's non-exportable wrapping CryptoKey, bearer tokens, server session tokens, plaintext account password, plaintext recovery phrase, or decrypted attachment cache.
+The archive must not contain the old browser's non-exportable wrapping CryptoKey, bearer tokens, server session tokens, plaintext account password, plaintext recovery phrase, or decrypted attachment cache. Because history is currently retained as the latest 500 records per conversation, v1 must report that limit and must not claim to contain older history.
 
 Encryption:
 1. Generate recovery entropy with `crypto.getRandomValues`; the UI phrase must encode the full entropy with a checksum (prefer a vetted BIP-39 implementation if already available and license/compatibility are verified; do not hand-roll a wordlist/checksum).
@@ -99,7 +101,7 @@ If the server does not have a prior trusted E2EE identity binding to verify, rec
 
 ### Old-device policy
 
-Before activation, user must explicitly choose whether the old device remains trusted or is revoked. Default must not silently revoke it. If keeping both devices is supported, the protocol must account for duplicated Olm identity material and ratchet continuity; if not, old-device revocation must be atomic and clearly explained. Concurrent use of cloned ratchet state can cause message loss or replay conflicts, so multi-device identity duplication must not be assumed safe without tests.
+Initial recovery must be a device-transfer operation, not a clone operation: revoke the source E2EE device as part of the same server-side transaction that registers the restored device, and clearly warn the user before confirmation. Do not offer a keep-both option in v1. The snapshot contains ratchet state; allowing both copies to continue independently can fork session state and cause message loss/replay conflicts. The old account-authentication device may still exist, but its E2EE device binding must be revoked and its queued E2EE envelopes/prekeys invalidated. A future multi-device design must use independent per-device Olm accounts and an explicit key-sharing protocol rather than cloning a live ratchet.
 
 ## 6. Attachments and cloud storage
 
@@ -163,7 +165,7 @@ Daily scheduling is best-effort while the web app is active. Do not promise back
 - Confirm whether the Olm library exposes safe pickle/unpickle APIs for account and session records and how prekeys are persisted.
 - Confirm whether existing registered Ed25519 identity signatures can authorize a new device binding, and whether the server stores the necessary public key/fingerprint.
 - Decide and test whether the same Olm identity can safely exist on two devices; do not assume it can.
-- Establish whether attachment ciphertexts are durable server-side or must be embedded in each backup.
+- Attachment ciphertexts are stored by conversation-scoped E2EE attachment endpoints and can be downloaded by ID while the conversation remains active. The archive must include ciphertext bytes or a verified fetch-and-integrity manifest; ID-only references are insufficient if retention/deletion is not guaranteed.
 - Verify current account registration/login lifecycle before adding any recovery-auth endpoint.
 
 No recovery endpoint, migration, frontend recovery UI, or Drive integration should be implemented until these blockers have concrete answers and automated tests.
