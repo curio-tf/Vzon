@@ -886,6 +886,14 @@ async function loadRemoteMedia(message,force=false){
  })();
  try{return await message.mediaLoading}catch(error){message.mediaAttempted=false;message.mediaError=error?.message||'Media download failed';message.mediaRetryAfter=Date.now()+10000;throw error}finally{message.mediaLoading=null}
 }
+async function markRemoteConversationRead(c,conversationId){
+ const result=await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages/read',{method:'POST'});
+ const ids=new Set((Array.isArray(result.messageIds)?result.messageIds:[]).map(String));
+ if(!ids.size)return false;
+ const now=new Date().toISOString();
+ for(const message of c.messages||[])if(ids.has(String(message.id))){message.deliveredAt=message.deliveredAt||now;message.readAt=message.readAt||now;}
+ return true;
+}
 async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
  if(!c||(!knownConversationId&&(c.isGroup||!isRemoteUserContact(c))))return false;
  if(c._remoteRefreshInFlight){c._remoteRefreshPending=true;return false;}
@@ -921,8 +929,7 @@ async function refreshRemoteMessages(c,quiet=true,knownConversationId=null){
   const deliveryIds=eligibleIncoming.filter(m=>!m.deliveredAt).map(m=>m.id);
   if(deliveryIds.length){try{await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages/receipts',{method:'POST',body:JSON.stringify({status:'delivered',messageIds:deliveryIds})});const now=new Date().toISOString(),ids=new Set(deliveryIds.map(String));for(const message of c.messages)if(ids.has(String(message.id))&&!message.deliveredAt)message.deliveredAt=now;changed=true}catch(error){console.warn('Delivery receipt update failed:',error)}}
   const visible=current===c.id&&document.visibilityState==='visible'&&$('chatScreen').classList.contains('active');
-  const readIds=visible?eligibleIncoming.filter(m=>!m.readAt).map(m=>m.id):[];
-  if(readIds.length){try{await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages/receipts',{method:'POST',body:JSON.stringify({status:'read',messageIds:readIds})});const now=new Date().toISOString(),ids=new Set(readIds.map(String));for(const message of c.messages)if(ids.has(String(message.id))){message.deliveredAt=message.deliveredAt||now;message.readAt=message.readAt||now}changed=true}catch(error){console.warn('Read receipt update failed:',error)}}
+  if(visible){try{if(await markRemoteConversationRead(c,conversationId))changed=true}catch(error){console.warn('Read receipt update failed:',error)}}
   if(changed){save();renderChats();if(current===c.id)renderMessages()}
   return changed;
  }finally{
@@ -1031,11 +1038,22 @@ async function syncRemoteConversations(){
   // discovery is also a real delivery path for recent messages.
   let inboxMessagesChanged=false;
   const inboxReactionEvents=[];
+  const inboxDeliveryReceipts=new Map();
+  const inboxChatVisible=!!current&&document.visibilityState==='visible'&&!!$('chatScreen')&&$('chatScreen').classList.contains('active');
   for(const row of (inboxData.messages||[])){
    const target=directTargets.find(item=>item.conversationId===String(row.conversationId||''));
    if(!target)continue;
    const message=remoteMessageFromRow(row);
    if(!message)continue;
+   // The inbox endpoint is already the authoritative incoming-message feed.
+   // Submit delivery receipts here as well as in history refresh, so a skipped
+   // or failed history request cannot leave received messages at one grey tick.
+   if(String(row.senderId)!==authenticatedUserId){
+    if(!row.deliveredAt){
+     if(!inboxDeliveryReceipts.has(target.conversationId))inboxDeliveryReceipts.set(target.conversationId,[]);
+     inboxDeliveryReceipts.get(target.conversationId).push(String(row.id));
+    }
+   }
    const contact=target.contact;
    if(!Array.isArray(contact.messages))contact.messages=[];
    if(message.type==='reaction'){
@@ -1057,6 +1075,24 @@ async function syncRemoteConversations(){
      contact.messages[existingIndex]=merged;
      inboxMessagesChanged=true;
     }
+   }
+  }
+  for(const [conversationId,messageIds] of inboxDeliveryReceipts){
+   const uniqueIds=[...new Set(messageIds)].slice(0,100);
+   if(!uniqueIds.length)continue;
+   try{
+    await chatApi('/api/conversations/'+encodeURIComponent(conversationId)+'/messages/receipts',{method:'POST',body:JSON.stringify({status:'delivered',messageIds:uniqueIds})});
+    const now=new Date().toISOString(),idSet=new Set(uniqueIds);
+    const target=directTargets.find(item=>item.conversationId===conversationId);
+    if(target)for(const message of target.contact.messages||[])if(idSet.has(String(message.id))&&!message.deliveredAt)message.deliveredAt=now;
+    inboxMessagesChanged=true;
+   }catch(error){console.warn('Inbox delivery receipt update failed:',error)}
+  }
+  if(inboxChatVisible){
+   const visibleTarget=directTargets.find(item=>String(item.contact.id)===String(current));
+   if(visibleTarget){
+    try{if(await markRemoteConversationRead(visibleTarget.contact,visibleTarget.conversationId))inboxMessagesChanged=true}
+    catch(error){console.warn('Inbox read receipt update failed:',error)}
    }
   }
   inboxReactionEvents.sort((a,b)=>(Number(a.message.time)||0)-(Number(b.message.time)||0));
